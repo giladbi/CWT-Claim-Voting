@@ -55,4 +55,4 @@ Same text against real CoinGecko and real Fireworks:
 
 ## Note for the product
 
-A junk token can still appear in the option list. It is ranked last and never the default, but a cleaner rule (for example, hide options below rank 1000 unless the symbol matches exactly) is worth adding before the public launch. It is not needed for the hackathon.
+A junk token can still appear in the option list. It is ranked last and never the default, but a cleaner rule (for example, hide options below rank 1000 unless the symbol matches exactly) is worth adding before the public launch.

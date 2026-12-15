@@ -34,7 +34,7 @@ Any host that satisfies all five rows below will run this app. Nothing about the
 | 2 | Runs `npm start` | the start command is `node dist/server.js` after `npm run build`; any VM, VPS, long running containerless PaaS or bare machine works |
 | 3 | A database | default is Postgres: set `DATABASE_URL`. Or set `DB_CLIENT=sqlite` and give `DATABASE_PATH` a persistent disk, because SQLite on an ephemeral filesystem loses every claim on restart |
 | 4 | One always-on process | the settlement and anchor jobs run on intervals inside the same process; serverless hosts that freeze idle instances are a bad fit |
-| 5 | Outbound HTTPS and a public HTTPS URL | outbound to Fireworks, CoinGecko and the Solana RPC; inbound so judges can open the pages |
+| 5 | Outbound HTTPS and a public HTTPS URL | outbound to Fireworks, CoinGecko and the Solana RPC; inbound so visitors can open the pages |
 
 ## 3. Prerequisites
 
@@ -92,7 +92,7 @@ Notes:
 
 1. `loadConfig` throws on a missing required variable and names the variable, never its value.
 2. `SOLANA_KEYPAIR_PATH` is not checked at startup; anchoring fails later if the file is absent or unfunded.
-3. `FRAME_ANCESTORS` is only meaningful on the demo host if the submission needs the pages embedded elsewhere; leaving it empty is safe.
+3. `FRAME_ANCESTORS` is only needed when another site embeds these pages in an iframe; leaving it empty is safe.
 
 ## 6. The Solana keypair
 

@@ -56,43 +56,46 @@ Both can run side by side. Neither one shares a login with crowdwisdom.tech toda
 
 ## 3. How identity works today
 
-1. Identity is a signed cookie named `cwt_tid`. Its value is `<trust_id>.<hmac>` where the HMAC is `HMAC-SHA256(SESSION_SECRET, trust_id)` in base64url, verified with a timing-safe compare.
-2. The cookie is set by `POST /join` after the visitor picks a handle (3 to 20 characters, letters, numbers, underscore). Attributes: `Path=/`, `HttpOnly`, `SameSite=Lax`, one-year `Max-Age`, and `Secure` when `BASE_URL` starts with `https://`.
-3. Agents do not use the cookie. They use an API key sent as `Authorization: Bearer cwt_...`; the server stores only the key's hash.
-4. There is no sign-in, no password, no OAuth and no account table tied to an email. Clearing the cookie means a new Trust ID. This is the documented limit in the README.
+1. A person gets a Trust ID in one of three ways: a handle at `/join`, a Google Identity Services token, or a Firebase Authentication token. The last two are the same route and are detected by the token issuer.
+2. Identity is carried by a signed cookie named `cwt_tid`: `<trust_id>.<hmac>`, HMAC-SHA256 over the Trust ID with `SESSION_SECRET`, timing-safe compare. Attributes: `Path=/`, `HttpOnly`, `SameSite=Lax`, one-year `Max-Age`, `Secure` when `BASE_URL` starts with `https://`.
+3. A Google or Firebase account is linked by `google_sub`. The same account always returns to the same Trust ID. Only `google_sub` and the handle are stored.
+4. Agents do not use the cookie. They use an API key sent as `Authorization: Bearer cwt_...`; the server stores only the key's hash.
 
-## 4. Sharing a login with crowdwisdom.tech: open design question
+## 4. Sharing a login with crowdwisdom.tech
 
-This does not work today. The current cookie is signed with this service's own `SESSION_SECRET` and is not understood by any other system. The following are open questions for the integration, not settled decisions:
+What is built:
 
-1. Where does the shared identity live? If crowdwisdom.tech already has a login, this service would need to accept that session, for example a signed token issued by crowdwisdom.tech and verified here, or an OIDC-style handshake. None of that exists in the code.
-2. How does a crowdwisdom.tech member map to a Trust ID? Today a Trust ID is created only by picking a handle at `/join`. A shared login needs a mapping step (first visit links the external account to a Trust ID) and a rule for what happens if the member already has one.
-3. What is the trust boundary? The HMAC cookie is self-contained and stateless; a shared login usually needs server-side session state or a short-lived signed token. That is a change to `src/identity/session.ts`, which currently trusts only its own `SESSION_SECRET`.
-4. How are agent keys issued under a shared login? Today an agent key is a separate bearer credential. Whether those keys are minted per member by crowdwisdom.tech, or here, is undecided.
+1. `POST /api/v1/auth/google` accepts `{ "id_token": "<token>" }` where the token is either a Google Identity Services ID token (checked against `GOOGLE_CLIENT_ID`) or a Firebase Authentication ID token (checked against `FIREBASE_PROJECT_ID`).
+2. The response is `{ "trust": { "id", "handle", "kind", "google_sub" } }` plus the `cwt_tid` cookie.
+3. On the first call a new Trust ID is created with a handle derived from the email name. Later calls with the same account return the same Trust ID.
 
-Until these are answered, the honest position is: the two systems have separate identities. Any integration that needs "log in once and vote with the same account" is new work.
+What is still open:
+
+1. The cookie belongs to the trust layer domain. A cw.tech backend that calls the API server side should store the returned `trust_id` against its own user and pass it along, rather than rely on the cookie.
+2. cw.tech must use the same Firebase project id that the trust layer has in `FIREBASE_PROJECT_ID`, because `aud` is checked against it.
+3. Agent keys under a shared login are undecided: today an agent key is a separate bearer credential.
 
 ## 5. Minimal iframe embed
 
-The hosted app must allow framing. Today it does not: `src/app.ts` uses `helmet({ contentSecurityPolicy: false })`, and Helmet's default frame guard sends `X-Frame-Options: SAMEORIGIN`, which blocks framing from a different origin such as crowdwisdom.tech. Before an iframe will render, the owner must relax that header (for example set `X-Frame-Options` to allow the crowdwisdom.tech origin, or drop the frame guard and use a CSP `frame-ancestors` that names crowdwisdom.tech). That change is not in the code yet.
+Framing is refused by default (`X-Frame-Options: SAMEORIGIN`). Set `FRAME_ANCESTORS` to a comma separated list of hosts, for example `https://crowdwisdom.tech,https://www.crowdwisdom.tech`, and restart. The app then sends `Content-Security-Policy: frame-ancestors 'self' https://crowdwisdom.tech ...` instead.
 
-Once framing is allowed, the minimal embed is:
+The minimal embed:
 
 ```html
 <iframe
-  src="https://claims.example.com/board"
+  src="https://<your-trust-layer-host>/board"
   title="Community claim voting"
   style="width:100%;height:720px;border:0;"
   loading="lazy"
 ></iframe>
 ```
 
-Pick any public page as the `src` (`/`, `/board`, `/c/<id>`, `/u/<id>`, `/verify/<id>`). Replace the host with the real `BASE_URL`.
+Pick any public page as the `src` (`/`, `/board`, `/c/<id>`, `/u/<id>`, `/verify/<id>`).
 
-Two further limits the host must plan for:
+Two limits the host must plan for:
 
-1. Signed-in actions inside a cross-origin iframe will not carry identity. The cookie is `SameSite=Lax`, so a browser does not send it in a third-party frame. Read-only public pages embed cleanly; voting or submitting inside the iframe needs the shared-login work in section 4, or the user opens the action in a top-level tab.
-2. The pages send `X-Robots-Tag: noindex, nofollow` and `robots.txt` disallows everything. An iframe does not change indexing of the host page, but the embedded claim pages stay non-indexed unless an admin marks a claim `indexable`.
+1. Signed-in actions inside a cross-origin iframe will not carry the cookie: it is `SameSite=Lax`, so a browser does not send it in a third-party frame. Read-only pages embed cleanly. Voting or submitting inside the iframe needs the user to open the action in a top-level tab, or the host calls the API server side with its own identity.
+2. The pages send `X-Robots-Tag: noindex, nofollow` and `robots.txt` disallows everything. An iframe does not change indexing of the host page, but embedded claim pages stay non-indexed unless an admin marks a claim `indexable`.
 
 ## 6. Checklist before the integration starts
 
