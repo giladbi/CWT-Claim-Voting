@@ -79,9 +79,15 @@ export async function verifySolanaSignIn(
   const nowMs = opts.now.getTime();
   if (!Number.isFinite(exp) || nowMs > exp) throw new SolanaAuthError("nonce_expired", "The nonce expired. Try again.");
   if (usedNonces.has(nonce)) throw new SolanaAuthError("nonce_used", "The nonce was already used. Try again.");
+  for (const [n, e] of usedNonces) if (e < nowMs) usedNonces.delete(n);
+  // Reserve the nonce before any await so parallel posts of the same message cannot both pass.
+  usedNonces.set(nonce, exp);
 
   const sigBytes = decodeSignature(signature);
-  if (!sigBytes) throw new SolanaAuthError("bad_signature", "The signature is not valid.");
+  if (!sigBytes) {
+    usedNonces.delete(nonce);
+    throw new SolanaAuthError("bad_signature", "The signature is not valid.");
+  }
   let ok = false;
   try {
     const key = await getPublicKeyFromAddress(address as Parameters<typeof getPublicKeyFromAddress>[0]);
@@ -89,10 +95,10 @@ export async function verifySolanaSignIn(
   } catch {
     ok = false;
   }
-  if (!ok) throw new SolanaAuthError("bad_signature", "The signature is not valid.");
-
-  for (const [n, e] of usedNonces) if (e < nowMs) usedNonces.delete(n);
-  usedNonces.set(nonce, exp);
+  if (!ok) {
+    usedNonces.delete(nonce);
+    throw new SolanaAuthError("bad_signature", "The signature is not valid.");
+  }
   return address;
 }
 

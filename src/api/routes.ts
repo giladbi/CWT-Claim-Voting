@@ -298,10 +298,6 @@ export function apiRouter(deps: AppDeps): Router {
     }
   });
 
-  /**
-   * Sign in with Google. Verifies the ID token, signs in the Trust ID linked to
-   * its google_sub or creates one, and sets the session cookie.
-   */
   /** Sign in with a Solana wallet, step 1: a one-time nonce and the exact message to sign. */
   router.get("/auth/solana/nonce", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -329,6 +325,10 @@ export function apiRouter(deps: AppDeps): Router {
     }
   });
 
+  /**
+   * Sign in with Google. Verifies the ID token, signs in the Trust ID linked to
+   * its google_sub or creates one, and sets the session cookie.
+   */
   router.post("/auth/google", async (req, res, next) => {
     try {
       const body = (req.body ?? {}) as { id_token?: unknown };

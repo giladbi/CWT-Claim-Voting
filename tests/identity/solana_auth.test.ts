@@ -76,6 +76,26 @@ describe("Solana wallet sign in", () => {
     expect(again.body.error.code).toBe("nonce_used");
   });
 
+  it("parallel posts of the same signed message: exactly one 200", async () => {
+    const h = await makeHarness();
+    const signer = await generateKeyPairSigner();
+    const body = await signedBody(h, signer);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => request(h.app).post("/api/v1/auth/solana").send(body)),
+    );
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 401)).toHaveLength(4);
+  });
+
+  it("a bad signature does not burn the nonce for the real signer", async () => {
+    const h = await makeHarness();
+    const signer = await generateKeyPairSigner();
+    const body = await signedBody(h, signer);
+    const forged = Buffer.alloc(64, 1).toString("base64");
+    expect((await request(h.app).post("/api/v1/auth/solana").send({ ...body, signature: forged })).status).toBe(401);
+    expect((await request(h.app).post("/api/v1/auth/solana").send(body)).status).toBe(200);
+  });
+
   it("expired nonce is 401", async () => {
     const h = await makeHarness();
     const signer = await generateKeyPairSigner();
