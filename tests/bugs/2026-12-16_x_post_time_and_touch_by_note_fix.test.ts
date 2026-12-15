@@ -93,7 +93,7 @@ describe("B: touch_by rule says how often prices are checked", () => {
     const h = await makeHarness("2026-12-15T12:00:00Z");
     const text = createCoinGeckoPriceResolver(h.coingecko).describe(rule);
     expect(text.endsWith(TOUCH_BY_GRANULARITY_NOTE)).toBe(true);
-    expect(text).not.toMatch(/—/);
+    expect(text.includes(String.fromCharCode(0x2014))).toBe(false);
   });
 
   it("at_time rules are unchanged", async () => {
