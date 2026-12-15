@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS trust_ids (
   handle TEXT NOT NULL UNIQUE,
   label TEXT,
   google_sub TEXT,
+  solana_address TEXT,
   claimed INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS trust_ids (
 -- SQLite used UNIQUE COLLATE NOCASE on handle; this index keeps that rule.
 CREATE UNIQUE INDEX IF NOT EXISTS trust_ids_handle_nocase ON trust_ids (lower(handle));
 CREATE UNIQUE INDEX IF NOT EXISTS trust_ids_google_sub ON trust_ids (google_sub) WHERE google_sub IS NOT NULL;
+-- solana_address: added in place on older databases by applySchema (db.ts), its unique index is created there too.
 
 CREATE TABLE IF NOT EXISTS api_keys (
   id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

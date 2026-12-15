@@ -21,6 +21,7 @@ import { castVote } from "../votes/votes.js";
 import { buildMemo } from "../receipts/verify.js";
 import { anchorTrustReceipt, trustReceiptMatches } from "../receipts/trustReceipt.js";
 import { parseCookies, setTrustCookie } from "../identity/session.js";
+import { SolanaAuthError, newSolanaNonce, signInWithSolana, verifySolanaSignIn } from "../identity/solana.js";
 import { GoogleAuthError, signInWithGoogle, verifyGoogleIdToken } from "../identity/google.js";
 import { FirebaseAuthError, isFirebaseIdToken, verifyFirebaseIdToken } from "../identity/firebase.js";
 import { getStats } from "./stats.js";
@@ -301,6 +302,33 @@ export function apiRouter(deps: AppDeps): Router {
    * Sign in with Google. Verifies the ID token, signs in the Trust ID linked to
    * its google_sub or creates one, and sets the session cookie.
    */
+  /** Sign in with a Solana wallet, step 1: a one-time nonce and the exact message to sign. */
+  router.get("/auth/solana/nonce", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(newSolanaNonce(config.sessionSecret, new URL(config.baseUrl).host, clock.now()));
+  });
+
+  /** Sign in with a Solana wallet, step 2: verify the signed message, find or create the Trust ID, set the cookie. */
+  router.post("/auth/solana", async (req, res, next) => {
+    try {
+      const body = (req.body ?? {}) as { address?: unknown; message?: unknown; signature?: unknown };
+      const address = await verifySolanaSignIn(body, {
+        secret: config.sessionSecret,
+        domain: new URL(config.baseUrl).host,
+        now: clock.now(),
+      });
+      const { trust, created } = await signInWithSolana(db, address, iso(clock.now()));
+      setTrustCookie(res, trust.id, config.sessionSecret, config.baseUrl.startsWith("https://"));
+      res.json({ trust: { id: trust.id, handle: trust.handle, kind: trust.kind, solana_address: address }, created });
+    } catch (error) {
+      if (error instanceof SolanaAuthError) {
+        res.status(error.status).json({ error: { code: error.code, message: error.message } });
+        return;
+      }
+      handleApiError(error, res, next);
+    }
+  });
+
   router.post("/auth/google", async (req, res, next) => {
     try {
       const body = (req.body ?? {}) as { id_token?: unknown };

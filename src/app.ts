@@ -70,6 +70,7 @@ export function createApp(baseDeps: AppDeps): Express {
   app.post("/join", limits.joins, (_req, _res, next) => next());
   app.post("/api/v1/auth/google", limits.googleAuth, (_req, _res, next) => next());
   app.post("/auth/google-web", limits.googleAuth, (_req, _res, next) => next());
+  app.post("/api/v1/auth/solana", limits.googleAuth, (_req, _res, next) => next());
   app.post("/admin/login", limits.adminLogin, (_req, _res, next) => next());
 
   app.use("/api/v1", apiRouter(deps));

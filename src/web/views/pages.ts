@@ -481,7 +481,44 @@ function cwtGoogleCredential(response) {
 
 export function joinPage(input: { next: string; error?: string; googleClientId?: string }): string {
   return `${joinHandleForm(input)}
-${googleBlock(input.next, input.googleClientId)}`;
+${googleBlock(input.next, input.googleClientId)}
+${solanaBlock(input.next)}`;
+}
+
+function solanaBlock(next: string): string {
+  return `<div class="solana-signin">
+<h2>Sign in with Solana wallet</h2>
+<p class="small">Your wallet signs a short text message. No transaction, nothing is sent on chain. We keep only your wallet address.</p>
+<button class="btn" type="button" id="solana-signin-btn" data-next="${escapeHtml(next)}">Sign in with Solana wallet</button>
+<p class="small" id="solana-signin-status"></p>
+<script>
+(function () {
+  var btn = document.getElementById("solana-signin-btn");
+  var status = document.getElementById("solana-signin-status");
+  function b64(bytes) { var s = ""; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  btn.addEventListener("click", async function () {
+    var wallet = window.phantom && window.phantom.solana ? window.phantom.solana : window.solana;
+    if (!wallet || !wallet.signMessage) { status.textContent = "No Solana wallet found in this browser"; return; }
+    try {
+      status.textContent = "Waiting for your wallet...";
+      var conn = await wallet.connect();
+      var address = (conn && conn.publicKey ? conn.publicKey : wallet.publicKey).toString();
+      var nonceRes = await fetch("/api/v1/auth/solana/nonce", { credentials: "same-origin" });
+      var nonce = await nonceRes.json();
+      var signed = await wallet.signMessage(new TextEncoder().encode(nonce.message), "utf8");
+      var sig = signed && signed.signature ? signed.signature : signed;
+      var res = await fetch("/api/v1/auth/solana", {
+        method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ address: address, message: nonce.message, signature: b64(new Uint8Array(sig)) })
+      });
+      if (!res.ok) { var err = await res.json().catch(function () { return {}; }); status.textContent = (err.error && err.error.message) || "Sign in failed. Try again."; return; }
+      var next = btn.getAttribute("data-next") || "/";
+      window.location.href = next.charAt(0) === "/" && next.charAt(1) !== "/" ? next : "/";
+    } catch (e) { status.textContent = "Sign in was cancelled or failed. Try again."; }
+  });
+})();
+</script>
+</div>`;
 }
 
 function joinHandleForm(input: { next: string; error?: string }): string {

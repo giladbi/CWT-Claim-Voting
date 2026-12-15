@@ -31,6 +31,7 @@ export async function createTrustId(
     handle: string;
     label?: string | null;
     googleSub?: string | null;
+    solanaAddress?: string | null;
     claimed?: boolean;
     now: string;
   },
@@ -38,13 +39,14 @@ export async function createTrustId(
   const id = newTrustId();
   const googleSub = input.googleSub ?? null;
   await db.run(
-    `INSERT INTO trust_ids (id, kind, handle, label, google_sub, claimed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO trust_ids (id, kind, handle, label, google_sub, solana_address, claimed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.kind,
     input.handle,
     input.label ?? null,
     googleSub,
+    input.solanaAddress ?? null,
     input.claimed === false ? 0 : 1,
     input.now,
   );
@@ -71,6 +73,11 @@ export async function findTrustByHandle(db: Db, handle: string): Promise<TrustId
 
 export async function findTrustByGoogleSub(db: Db, googleSub: string): Promise<TrustId | null> {
   const row = await db.get<TrustRow>("SELECT * FROM trust_ids WHERE google_sub = ?", googleSub);
+  return row ? rowToTrust(row) : null;
+}
+
+export async function findTrustBySolanaAddress(db: Db, address: string): Promise<TrustId | null> {
+  const row = await db.get<TrustRow>("SELECT * FROM trust_ids WHERE solana_address = ?", address);
   return row ? rowToTrust(row) : null;
 }
 

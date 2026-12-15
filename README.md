@@ -22,6 +22,7 @@ An open source trust layer for claims and the people who make them. Voters are r
 | 6 | Score both sides: the voter and the claim maker both move | Working | `src/scoring/basicScore.ts` |
 | 7 | Write a receipt hash to Solana devnet | Working | `src/receipts/build.ts`, `src/anchor/solanaMemo.ts`, `src/anchor/job.ts` |
 | 8 | Verify page: read the transaction back and recompute the hash | Working | `/verify/:id` in `src/web/routes.ts`, `scripts/verify-receipt.mjs` |
+| 9 | Sign in with a Solana wallet: the wallet signs a one-time message (no transaction), the server checks the ed25519 signature and links the Trust ID to the address | Working | `/join`, `GET /api/v1/auth/solana/nonce`, `POST /api/v1/auth/solana`, `src/identity/solana.ts`, `tests/identity/solana_auth.test.ts` |
 
 ### How the score moves
 
@@ -67,6 +68,7 @@ cwt-trust:v1:<receipt id>:<sha256>
 ```
 
 - **What the record holds.** The claim, the locked rule, the outcome, the deciding CoinGecko price point, the hash of the price series, every position with the crowd split at the moment of the vote, and every score change. Participants appear by Trust ID, never by name, email or address.
+- **Wallet sign in.** Users can sign in with a Solana wallet (signed message, no transaction). The server checks the ed25519 signature with `@solana/kit`, a 5 minute single use nonce and the domain, in `src/identity/solana.ts`.
 - **Cluster.** `SOLANA_CLUSTER` defaults to `devnet` and `SOLANA_RPC_URL` defaults to `https://api.devnet.solana.com`.
 - **Verifier.** `/verify/<receipt id>` reads the memo from the chain and recomputes the hash in the page. The standalone script does the same with no app code and no keys:
 

@@ -57,6 +57,21 @@ export async function applySchema(db: Db): Promise<void> {
   const file = db.client === "postgres" ? "schema.postgres.sql" : "schema.sql";
   const sql = readFileSync(resolve(here, file), "utf8");
   await db.exec(sql);
+  await migrateSolanaAddress(db);
+}
+
+/** Adds trust_ids.solana_address on databases made before it existed. Idempotent. */
+async function migrateSolanaAddress(db: Db): Promise<void> {
+  let hasColumn = true;
+  try {
+    await db.get("SELECT solana_address FROM trust_ids LIMIT 1");
+  } catch {
+    hasColumn = false;
+  }
+  if (!hasColumn) await db.exec("ALTER TABLE trust_ids ADD COLUMN solana_address TEXT");
+  await db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS trust_ids_solana_address ON trust_ids (solana_address) WHERE solana_address IS NOT NULL",
+  );
 }
 
 /** Runs fn inside one transaction; a throw rolls back. */
