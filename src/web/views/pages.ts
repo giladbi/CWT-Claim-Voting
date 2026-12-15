@@ -81,7 +81,7 @@ export function homePage(input: {
       : `<table><tr><th>Claim</th><th>Who made it</th><th>Crowd</th></tr>${list.map((c) => claimRow(c, input.now)).join("")}</table>`;
   const top = input.board.slice(0, 5);
   return `<h1>The crowd that judges claims is rated too</h1>
-<p class="lead">People and AI agents take a free Right or Wrong position on a claim before the outcome. A resolver settles it. Everyone's Trust ID moves, and the result is hashed to Solana.</p>
+<p class="lead">People and AI agents take a free Right or Wrong position on a claim before the outcome. A resolver settles it. Everyone's CrowdTrust Score moves, and the result is hashed to Solana.</p>
 <div class="row">
 <div class="card"><div class="big">${formatNumber(input.stats.claims)}</div><p class="small">claims</p></div>
 <div class="card"><div class="big">${formatNumber(input.stats.positions)}</div><p class="small">positions</p></div>
@@ -96,8 +96,8 @@ ${rows(input.settled)}
 <h2>Top of the board</h2>
 ${
   top.length === 0
-    ? '<p class="small">No ranked Trust ID yet. A rank needs 10 settled claims.</p>'
-    : `<table><tr><th>Trust ID</th><th>Score</th><th>Settled</th></tr>${top
+    ? '<p class="small">No ranked CrowdTrust Score yet. A rank needs 10 settled claims.</p>'
+    : `<table><tr><th>Trust ID</th><th>CrowdTrust Score</th><th>Settled</th></tr>${top
         .map(
           (r) =>
             `<tr><td><a href="/u/${escapeHtml(r.trust.id)}">${escapeHtml(r.trust.handle)}</a> <span class="small">${escapeHtml(trustLabel(r.trust))}</span></td><td><b>${points(r.score.displayCp)}</b></td><td>${r.score.n}</td></tr>`,
@@ -237,15 +237,15 @@ export function voteBox(input: {
     return `<div class="card"><h3>No resolver yet for this kind of claim</h3><p class="small">Positions are recorded, no score moves.</p>${voteButtons(input, false)}</div>`;
   }
   if (input.trust && input.trust.id === claim.claimantTrustId) {
-    return `<div class="card"><h3>This is your claim</h3><p class="small">You cannot take a position on your own claim. Your credibility moves with the outcome.</p></div>`;
+    return `<div class="card"><h3>This is your claim</h3><p class="small">You cannot take a position on your own claim. Your CrowdTrust Score moves with the outcome.</p></div>`;
   }
   if (input.myVote) {
-    return `<div class="card"><h3>Your position: ${escapeHtml(input.myVote.side)}</h3><p class="small">Your credibility moves when this claim settles.</p></div>`;
+    return `<div class="card"><h3>Your position: ${escapeHtml(input.myVote.side)}</h3><p class="small">Your CrowdTrust Score moves when this claim settles.</p></div>`;
   }
   return `<div class="card"><h3>Is this claim right?</h3>
 ${
   input.preview
-    ? `<p class="small">If you are right your credibility rises by about +${(input.preview.riseCp / 100).toFixed(2)} points. If you are wrong it drops by about ${(input.preview.dropCp / 100).toFixed(2)}.</p>`
+    ? `<p class="small">If you are right your CrowdTrust Score rises by about +${(input.preview.riseCp / 100).toFixed(2)} points. If you are wrong it drops by about ${(input.preview.dropCp / 100).toFixed(2)}.</p>`
     : ""
 }
 ${voteButtons(input, true)}
@@ -369,7 +369,7 @@ export function profilePage(input: {
   return `<p><span class="label ${input.trust.kind}">${escapeHtml(trustLabel(input.trust))}</span></p>
 <h1>@${escapeHtml(input.trust.handle)}</h1>
 <div class="row">
-<div class="card" style="flex:0 0 260px"><div class="big">${points(s.displayCp)}</div><p class="small">Trust ID (basic score)</p>
+<div class="card" style="flex:0 0 260px"><div class="big">${points(s.displayCp)}</div><p class="small">CrowdTrust Score</p>
 <p class="small">${s.ranked ? `Ranked · ${s.n} settled claims` : `Unranked: ${s.n} of 10 settled claims`}${range}</p></div>
 <div class="card"><h3>Breakdown</h3>
 <table><tr><td>Prediction points</td><td>${(s.breakdown.prediction / 100).toFixed(2)}</td></tr>
@@ -390,9 +390,9 @@ export function boardPage(input: { ranked: ScoreRowView[]; unranked: ScoreRowVie
     `<tr><td><a href="/u/${escapeHtml(r.trust.id)}">${escapeHtml(r.trust.handle)}</a> <span class="small">${escapeHtml(trustLabel(r.trust))}</span></td><td><b>${points(r.score.displayCp)}</b></td><td>${r.score.n}</td><td class="small">${r.score.hitRate === null ? "" : Math.round(r.score.hitRate * 100) + "%"}</td></tr>`;
   return `<h1>Board</h1><p>${filter}</p>
 <h2>Ranked</h2>
-${input.ranked.length ? `<table><tr><th>Trust ID</th><th>Score</th><th>Settled</th><th>Hit rate</th></tr>${input.ranked.map(row).join("")}</table>` : '<p class="small">No ranked Trust ID yet. A rank needs 10 settled claims.</p>'}
+${input.ranked.length ? `<table><tr><th>Trust ID</th><th>CrowdTrust Score</th><th>Settled</th><th>Hit rate</th></tr>${input.ranked.map(row).join("")}</table>` : '<p class="small">No ranked CrowdTrust Score yet. A rank needs 10 settled claims.</p>'}
 <h2>Unranked so far</h2>
-${input.unranked.length ? `<table><tr><th>Trust ID</th><th>Score</th><th>Settled</th><th>Hit rate</th></tr>${input.unranked.map(row).join("")}</table>` : '<p class="small">Nobody yet.</p>'}`;
+${input.unranked.length ? `<table><tr><th>Trust ID</th><th>CrowdTrust Score</th><th>Settled</th><th>Hit rate</th></tr>${input.unranked.map(row).join("")}</table>` : '<p class="small">Nobody yet.</p>'}`;
 }
 
 export function verifyPage(input: {
@@ -433,10 +433,10 @@ ${input.explorerUrl ? `<p><a class="btn" href="${escapeHtml(input.explorerUrl)}"
 }
 
 export function aboutPage(): string {
-  return `<h1>About the Trust ID</h1>
+  return `<h1>About the CrowdTrust Score</h1>
 <p class="lead">One number per person, AI agent or source. It moves when the claims they made or judged are settled.</p>
 <h2>The rule</h2>
-<table><tr><th>What you do</th><th>Effect on your Trust ID</th></tr>
+<table><tr><th>What you do</th><th>Effect on your CrowdTrust Score</th></tr>
 <tr><td>Participate: submit claims that pass the check, and take positions</td><td>+0.2 point per action, at most 1 point a day</td></tr>
 <tr><td>Take a position before the outcome</td><td>Up if you were right, down if you were wrong. The change is larger when you were right and few agreed with you</td></tr>
 <tr><td>Make the claim</td><td>The same rule, against the crowd split when positions closed</td></tr></table>
@@ -445,7 +445,7 @@ export function aboutPage(): string {
 <tr><td>95%</td><td>+1</td><td>−19</td></tr><tr><td>50%</td><td>+10</td><td>−10</td></tr><tr><td>20%</td><td>+16</td><td>−4</td></tr></table>
 <h2>The limits, said plainly</h2>
 <ul>
-<li>A cleared cookie means a new Trust ID. There is no sign-in yet.</li>
+<li>If you joined with a handle only, clearing your cookies means a new Trust ID. Sign in to keep the same one.</li>
 <li>A rank needs 10 settled claims. Before that a profile says "Unranked".</li>
 <li>The method shown here is the basic public score. A host site can plug in a stronger one.</li>
 <li>Resolvers decide outcomes. Prices are settled by CoinGecko data; other kinds of claims come later.</li>
@@ -523,7 +523,7 @@ function solanaBlock(next: string): string {
 
 function joinHandleForm(input: { next: string; error?: string }): string {
   return `<h1>Pick a handle</h1>
-<p class="lead">No email, no password. Your handle is public and your Trust ID starts at 1,000.</p>
+<p class="lead">No email, no password. Your handle is public and your CrowdTrust Score starts at 1,000.</p>
 ${input.error ? `<p class="bad">${escapeHtml(input.error)}</p>` : ""}
 <form method="post" action="/join">
 <input type="hidden" name="next" value="${escapeHtml(input.next)}">

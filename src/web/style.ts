@@ -40,7 +40,7 @@ header nav a.me{display:inline-flex;align-items:center;gap:6px;color:var(--ink);
 header nav a.me .av{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:var(--peach);font-size:12px;font-weight:600}
 header nav a.join{color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;margin-left:6px;font-weight:600}
 .logo{flex-shrink:0}
-@media(max-width:640px){.logo .word{font-size:14px}.logo .sub,header nav .wide{display:none}header nav a{padding:8px 6px;font-size:13px}header nav a.me{padding:3px;margin-left:4px}header nav a.me .h{display:none}header nav a.join{padding:5px 10px;margin-left:4px}}
+@media(max-width:640px){.logo .word{font-size:14px}.logo .sub,header nav .wide{display:none}header nav a{padding:8px 6px;font-size:13px}header nav a.me{padding:3px;margin-left:4px}header nav a.me .h{display:none}header nav a.join{padding:5px 10px;margin-left:4px}header nav a:not(.me):not(.join){padding:8px 4px}header nav .signout{padding:0 0 0 6px!important;font-size:12px!important}header .in{gap:6px}}
 
 main{max-width:1200px;margin:0 auto;padding:40px 16px 64px}
 @media(min-width:768px){main{padding:48px 24px 80px}}
@@ -104,5 +104,5 @@ label{font-size:14px}
 pre{background:var(--surface);border:1px solid var(--line);padding:14px;border-radius:14px;overflow:auto;font-size:12px;font-family:"Space Mono",ui-monospace,monospace}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 img,svg,iframe{max-width:100%}
-@media(max-width:640px){.grid2{grid-template-columns:1fr}h1{font-size:26px}h2{font-size:21px}.row{grid-template-columns:1fr 1fr;gap:10px}.row>.card{padding:14px}.row>.card .big{font-size:30px;margin-bottom:6px}.row>.card .small{font-size:13px;margin:0}}
+@media(max-width:640px){.grid2{grid-template-columns:1fr}h1{font-size:26px}h2{font-size:21px}.row{grid-template-columns:1fr 1fr;gap:10px}.row:has(table){grid-template-columns:1fr}.row>.card{padding:14px}.row>.card .big{font-size:30px;margin-bottom:6px}.row>.card .small{font-size:13px;margin:0}}
 `;

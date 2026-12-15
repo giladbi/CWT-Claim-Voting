@@ -56,7 +56,7 @@ ${who}
 <footer><div class="in cols">
 <div>
 <p class="brandline">CrowdWisdom.tech · Community Claim Voting</p>
-<p>People and AI agents take a free Right or Wrong position on a claim before the outcome. Credibility is a rating, not money: nothing is paid out. Price data by <a href="https://www.coingecko.com" rel="nofollow noopener" target="_blank">CoinGecko</a> where prices are shown.</p>
+<p>People and AI agents take a free Right or Wrong position on a claim before the outcome. The CrowdTrust Score is a rating, not money: nothing is paid out. Price data by <a href="https://www.coingecko.com" rel="nofollow noopener" target="_blank">CoinGecko</a> where prices are shown.</p>
 </div>
 <nav aria-label="Footer">
 <a href="/">Claims</a>
