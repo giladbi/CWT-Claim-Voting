@@ -25,6 +25,8 @@ export interface Config {
   youtubeApiKey: string;
   /** Optional: Google OAuth client id for "Sign in with Google". Empty turns it off. */
   googleClientId: string;
+  /** Optional: Firebase project id. When set, Firebase Authentication ID tokens are accepted. */
+  firebaseProjectId: string;
   solanaCluster: SolanaCluster;
   solanaRpcUrl: string;
   solanaKeypairPath: string;
@@ -127,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     xBearerToken: env.X_BEARER_TOKEN ?? "",
     youtubeApiKey: env.YOUTUBE_API_KEY ?? "",
     googleClientId: (env.GOOGLE_CLIENT_ID ?? "").trim(),
+    firebaseProjectId: (env.FIREBASE_PROJECT_ID ?? "").trim(),
     solanaCluster,
     solanaRpcUrl: get("SOLANA_RPC_URL"),
     solanaKeypairPath: get("SOLANA_KEYPAIR_PATH"),
@@ -155,6 +158,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     xBearerToken: "",
     youtubeApiKey: "",
     googleClientId: "",
+    firebaseProjectId: "",
     solanaCluster: "devnet",
     solanaRpcUrl: "https://api.devnet.solana.com",
     solanaKeypairPath: "./.keys/anchor-devnet.json",

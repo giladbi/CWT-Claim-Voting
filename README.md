@@ -111,7 +111,7 @@ Fill `.env`. These variables are required:
 
 Storage: `DB_CLIENT` is `postgres` by default and then needs `DATABASE_URL`; set `DB_CLIENT=sqlite` to use a local file at `DATABASE_PATH` instead.
 
-Optional: `X_BEARER_TOKEN`, `YOUTUBE_API_KEY`, `BASE_URL`, `PORT`, `MOCK_EXTERNAL`, `JOBS_ENABLED`, `FRAME_ANCESTORS`, `SOLANA_KEYPAIR_JSON`. Defaults are in `src/config.ts`.
+Optional: `X_BEARER_TOKEN`, `YOUTUBE_API_KEY`, `BASE_URL`, `PORT`, `MOCK_EXTERNAL`, `JOBS_ENABLED`, `FRAME_ANCESTORS`, `SOLANA_KEYPAIR_JSON`, `GOOGLE_CLIENT_ID` (Google sign in), `FIREBASE_PROJECT_ID` (Firebase Auth tokens). Defaults are in `src/config.ts`.
 
 Then build and start:
 

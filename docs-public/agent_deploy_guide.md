@@ -144,7 +144,7 @@ Then these checks by hand:
 4. Do not put `DATABASE_PATH` on an ephemeral filesystem. SQLite there loses every claim on restart.
 5. Do not enable indexing of claim pages without the owner's approval. Every page is `noindex` by default; an admin turns on `indexable` per claim, capped at 20.
 
-## Sign in with Google
+## Sign in with Google or Firebase
 
 Every person can get a CrowdWisdom Trust ID either from a handle or from their Google account. A Google account is linked by `google_sub`, so the same account always lands on the same Trust ID.
 
@@ -177,6 +177,16 @@ Every person can get a CrowdWisdom Trust ID either from a handle or from their G
 1. An existing `google_sub` signs that Trust ID in.
 2. Otherwise a new person Trust ID is created, with a handle from the email name: `alice`, then `alice2` on a collision.
 3. The Trust ID can then get a score receipt on Solana with `POST /api/v1/trust/:id/anchor`.
+
+### Firebase Authentication tokens
+
+crowdwisdom.tech and other sites use Firebase Auth. The same routes accept a Firebase ID token:
+
+1. Set `FIREBASE_PROJECT_ID` to the Firebase project id (Firebase console, Project settings, General).
+2. The token is an RS256 JWT. It is checked against Google's public keys at `https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com` (cached one hour), then iss, aud, exp and sub are checked.
+3. In Firebase console: enable the Google provider under Authentication, Sign-in method, and add the embedding site domain under Authentication, Settings, Authorized domains.
+4. The client posts `getIdToken()` to `POST /api/v1/auth/google` as `id_token`, or to `POST /auth/google-web` as `credential`.
+5. With `FIREBASE_PROJECT_ID` empty a Firebase token is refused with 503 `firebase_not_configured`. Google Identity Services tokens still work through `GOOGLE_CLIENT_ID`.
 
 ### Notes for the operator
 

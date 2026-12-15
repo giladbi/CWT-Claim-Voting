@@ -22,6 +22,7 @@ import { buildMemo } from "../receipts/verify.js";
 import { anchorTrustReceipt, trustReceiptMatches } from "../receipts/trustReceipt.js";
 import { parseCookies, setTrustCookie } from "../identity/session.js";
 import { GoogleAuthError, signInWithGoogle, verifyGoogleIdToken } from "../identity/google.js";
+import { FirebaseAuthError, isFirebaseIdToken, verifyFirebaseIdToken } from "../identity/firebase.js";
 import { getStats } from "./stats.js";
 import { listTrustIds } from "../db/repo/trustIds.js";
 import { scoreView } from "../scoring/basicScore.js";
@@ -35,7 +36,7 @@ export interface AppDeps {
   anchor: Anchor;
   scoreProvider: ScoreProvider;
   mock: boolean;
-  /** Fetch used for Google tokeninfo. Tests inject a fake so nothing hits the network. */
+  /** Fetch used for Google tokeninfo and Firebase public keys. Tests inject a fake so nothing hits the network. */
   googleFetch?: typeof fetch;
 }
 
@@ -90,14 +91,40 @@ export function handleApiError(error: unknown, res: Response, next: NextFunction
   next(error);
 }
 
-/** Verifies a Google ID token and returns the linked (or new) Trust ID. Shared by the API and web routes. */
+/**
+ * Verifies a Google or Firebase ID token and returns the linked (or new) Trust ID.
+ * Shared by the API and web routes. A token whose iss names a Firebase project
+ * goes to the Firebase verifier; anything else goes to Google tokeninfo.
+ */
 export async function googleSignIn(deps: AppDeps, idToken: string): Promise<{ trust: TrustId; created: boolean }> {
-  const identity = await verifyGoogleIdToken(idToken, {
-    clientId: deps.config.googleClientId || undefined,
-    fetchImpl: deps.googleFetch,
-    nowMs: deps.clock.now().getTime(),
-  });
+  const identity = isFirebaseIdToken(idToken)
+    ? await verifyFirebaseToken(deps, idToken)
+    : await verifyGoogleIdToken(idToken, {
+        clientId: deps.config.googleClientId || undefined,
+        fetchImpl: deps.googleFetch,
+        nowMs: deps.clock.now().getTime(),
+      });
   return signInWithGoogle(deps.db, identity, iso(deps.clock.now()));
+}
+
+async function verifyFirebaseToken(deps: AppDeps, idToken: string) {
+  const projectId = deps.config.firebaseProjectId;
+  if (!projectId) {
+    throw new FirebaseAuthError(
+      "firebase_not_configured",
+      "Firebase sign in is not configured on this server.",
+    );
+  }
+  return verifyFirebaseIdToken(idToken, {
+    projectId,
+    fetchImpl: deps.googleFetch,
+    now: deps.clock.now(),
+  });
+}
+
+/** True for errors the auth routes turn into a JSON error response with a status. */
+export function isAuthError(error: unknown): error is GoogleAuthError | FirebaseAuthError {
+  return error instanceof GoogleAuthError || error instanceof FirebaseAuthError;
 }
 
 export function apiRouter(deps: AppDeps): Router {
@@ -285,7 +312,7 @@ export function apiRouter(deps: AppDeps): Router {
       setTrustCookie(res, trust.id, config.sessionSecret, config.baseUrl.startsWith("https://"));
       res.json({ trust: { id: trust.id, handle: trust.handle, kind: trust.kind, google_sub: trust.googleSub } });
     } catch (error) {
-      if (error instanceof GoogleAuthError) {
+      if (isAuthError(error)) {
         res.status(error.status).json({ error: { code: error.code, message: error.message } });
         return;
       }

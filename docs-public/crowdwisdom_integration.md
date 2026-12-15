@@ -105,13 +105,14 @@ Two further limits the host must plan for:
 7. The owner has approved any change to `indexable` claims; indexing is off by default and capped at 20.
 8. Rate limits are understood: claim checks are 5 per day per address (60 per day per agent key), votes 30 per minute (600 per day per agent key), joins 10 per day per address.
 
-## Sign in with Google, for the embedding site
+## Sign in with Firebase, for the embedding site
 
-crowdwisdom.tech already has Google sign-in. The trust layer accepts the same Google ID token, so a cw.tech user can get a CrowdWisdom Trust ID without a second login:
+crowdwisdom.tech uses Firebase Authentication. The trust layer accepts Firebase ID tokens as well as Google Identity Services tokens, so a cw.tech user gets a CrowdWisdom Trust ID without a second login:
 
-1. cw.tech gets a Google ID token from its existing sign-in.
-2. It calls `POST https://<your-trust-layer-host>/api/v1/auth/google` with `{ "id_token": "<token>" }`.
+0. On the trust layer set `FIREBASE_PROJECT_ID` to the cw.tech Firebase project id. In Firebase console, add the trust layer domain under Authentication, Settings, Authorized domains.
+1. cw.tech calls `getIdToken()` on its Firebase user.
+2. It calls `POST https://<your-trust-layer-host>/api/v1/auth/google` with `{ "id_token": "<firebase id token>" }`.
 3. The trust layer verifies the token, then finds or creates the Trust ID linked to that Google account and returns it.
 4. If cw.tech keeps the session on its own side, it should store the returned `trust_id` against the cw.tech user, because the session cookie belongs to the trust layer domain.
 
-The client id used must be the same one the trust layer has in `GOOGLE_CLIENT_ID`, because the token's `aud` is checked against it. If cw.tech uses a different Google client id today, both ids must be handled, which is an open task.
+For Firebase tokens the `aud` is the Firebase project id and is checked against `FIREBASE_PROJECT_ID`. For Google Identity Services tokens the `aud` is checked against `GOOGLE_CLIENT_ID`. No client secret is needed for either.

@@ -1,7 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import type { AppDeps } from "../api/routes.js";
-import { explorerUrl, googleSignIn, resolveTrust } from "../api/routes.js";
-import { GoogleAuthError } from "../identity/google.js";
+import { explorerUrl, googleSignIn, isAuthError, resolveTrust } from "../api/routes.js";
 import type { Claim } from "../core/types.js";
 import { findClaim, findDraft, findSource, listClaims, listEvidence } from "../db/repo/claims.js";
 import { createTrustId, findTrustByHandle, findTrustById, listTrustIds } from "../db/repo/trustIds.js";
@@ -492,7 +491,7 @@ export function webRouter(deps: AppDeps): Router {
         setTrustCookie(res, trust.id, config.sessionSecret, config.baseUrl.startsWith("https://"));
         res.redirect(target);
       } catch (error) {
-        if (error instanceof GoogleAuthError) {
+        if (isAuthError(error)) {
           fail(error.status, error.message);
           return;
         }

@@ -29,13 +29,15 @@ Required env vars unless `MOCK_EXTERNAL=1`: `SESSION_SECRET`, `ADMIN_TOKEN`, `FI
 4. Run `node scripts/smoke-deploy.mjs https://your-host`. Four checks must pass.
 5. Open `/healthz`: `mock` must be `false`.
 
-## Sign in with Google
+## Sign in with Google or Firebase
 
-1. The owner creates an OAuth 2.0 Client ID (Web application) in Google Cloud console and adds the site origin to Authorized JavaScript origins. No client secret is needed.
-2. Set `GOOGLE_CLIENT_ID` on the server.
-3. `/join` then shows Continue with Google. First sign in creates a Trust ID linked by `google_sub`; the same Google account always returns to the same Trust ID.
-4. API: `POST /api/v1/auth/google` with `{ "id_token": "..." }`. Web callback: `POST /auth/google-web`.
-5. With `GOOGLE_CLIENT_ID` empty the button is hidden and the handle form still works.
+The same two routes accept either a Google Identity Services ID token or a Firebase Authentication ID token. The token type is detected from its issuer.
+
+1. Google Identity Services: the owner creates an OAuth 2.0 Client ID (Web application) in Google Cloud console and adds the site origin to Authorized JavaScript origins. No client secret is needed. Set `GOOGLE_CLIENT_ID` on the server. `/join` then shows Continue with Google.
+2. Firebase Authentication: set `FIREBASE_PROJECT_ID` to the Firebase project id. Tokens are verified against Google's public Firebase keys, with iss, aud, exp and sub checked. A client signed in with Firebase Auth posts `getIdToken()` as the same `id_token`.
+3. First sign in creates a Trust ID linked by `google_sub`; the same Google or Firebase account always returns to the same Trust ID.
+4. API: `POST /api/v1/auth/google` with `{ "id_token": "..." }`. Web callback: `POST /auth/google-web` with `credential`.
+5. With both variables empty the button is hidden and the handle form still works. A Firebase token sent while `FIREBASE_PROJECT_ID` is empty is refused with 503 `firebase_not_configured`.
 
 ## Embed it in another site
 
