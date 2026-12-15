@@ -23,7 +23,7 @@ export function layout(opts: LayoutOptions): string {
   const home = brandHome();
   const initial = opts.trust ? escapeHtml((opts.trust.handle || "?").slice(0, 1).toUpperCase()) : "";
   const who = opts.trust
-    ? `<a class="me" href="/u/${escapeHtml(opts.trust.id)}" aria-label="Your Trust ID"><span class="av">${initial}</span><span class="h">${escapeHtml(opts.trust.handle)}</span></a>`
+    ? `<a class="me" href="/u/${escapeHtml(opts.trust.id)}" aria-label="Your Trust ID"><span class="av">${initial}</span><span class="h">${escapeHtml(opts.trust.handle)}</span></a><form method="post" action="/logout" style="display:inline;margin:0"><button class="signout" type="submit" style="background:none;border:0;padding:0 0 0 12px;font:inherit;color:inherit;text-decoration:underline;cursor:pointer">Sign out</button></form>`
     : `<a class="join" href="/join">Sign in</a>`;
   const ext = (path: string, text: string) =>
     home ? `<a href="${escapeHtml(home + path)}">${text}</a>` : "";

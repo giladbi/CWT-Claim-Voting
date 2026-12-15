@@ -14,7 +14,7 @@ import { verifyRecord } from "../receipts/verify.js";
 import { getResolver } from "../resolvers/resolver.js";
 import { iso } from "../core/clock.js";
 import { isValidHandle, normalizeHandle } from "../core/ids.js";
-import { setTrustCookie } from "../identity/session.js";
+import { clearTrustCookie, setTrustCookie } from "../identity/session.js";
 import { layout, errorPage } from "./views/layout.js";
 import {
   aboutPage,
@@ -464,6 +464,15 @@ export function webRouter(deps: AppDeps): Router {
   };
   const safeNext = (value: unknown): string =>
     typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : "/";
+
+  // Sign out: clears the session cookie and goes home. POST so a link or image
+  // on another site cannot sign a visitor out; GET also works for a plain link.
+  const signOut = (_req: Request, res: Response): void => {
+    clearTrustCookie(res, config.baseUrl.startsWith("https://"));
+    res.redirect(303, "/");
+  };
+  router.post("/logout", signOut);
+  router.get("/logout", signOut);
 
   router.get("/join", (req, res) => {
     const next = typeof req.query.next === "string" ? req.query.next : "/";

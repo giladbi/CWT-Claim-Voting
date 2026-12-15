@@ -44,6 +44,13 @@ export function setTrustCookie(res: Response, trustId: string, secret: string, s
   res.append("Set-Cookie", parts.join("; "));
 }
 
+/** Signs the visitor out: the cookie is replaced by an expired, empty one with the same flags. */
+export function clearTrustCookie(res: Response, secure: boolean): void {
+  const parts = [`${COOKIE_NAME}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0", "Expires=Thu, 01 Jan 1970 00:00:00 GMT"];
+  if (secure) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
 export function sha256HexOfKey(key: string): string {
   return createHmac("sha256", "api-key").update(key).digest("hex");
 }
