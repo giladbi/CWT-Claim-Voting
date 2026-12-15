@@ -2,6 +2,7 @@
 
 An open source trust layer for claims and the people who make them. Voters are rated too: a Right or Wrong position taken before the outcome moves the voter's own credibility, up or down. One Trust ID covers claim makers, voters and AI agents, and the same number is readable through an open API. Crypto price claims settled by CoinGecko are the first kind of claim, not the product: the core does not change for the next resolver.
 
+**Live demo:** https://trust.crowdwisdom.tech · **Video (2:09):** https://youtu.be/0tPKfUUcXjk · **A record on Solana devnet:** [verify page](https://trust.crowdwisdom.tech/verify/r_yycksrb6t6), [transaction](https://explorer.solana.com/tx/5Y3qEySoaNkNKVi4gNVq1wQWV79zkPwnMKUcHQix3DiARqzqkkCc5o1Xo3iDMZqXifxsYt5xPwYVFSTaTgxDPzHJ?cluster=devnet)
 
 ![CrowdWisdom Trust Layer flow chart](docs-public/diagrams/flow-chart.svg)
 
