@@ -131,17 +131,27 @@ function meets(price: string, target: string, direction: Direction): boolean {
   return direction === "above" ? left.gte(right) : left.lte(right);
 }
 
-function toleranceMs(points: PricePoint[]): number {
-  if (points.length < 2) return TOL_MIN_MS;
+/** Median gap between consecutive points in ms, or null with fewer than 2 points. */
+function medianGapMs(points: PricePoint[]): number | null {
+  if (points.length < 2) return null;
   const gaps: number[] = [];
   for (let i = 1; i < points.length; i += 1) {
     gaps.push(points[i]!.t - points[i - 1]!.t);
   }
   gaps.sort((a, b) => a - b);
   const mid = Math.floor(gaps.length / 2);
-  const median = gaps.length % 2 === 1 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2;
+  return gaps.length % 2 === 1 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2;
+}
+
+function toleranceMs(points: PricePoint[]): number {
+  const median = medianGapMs(points);
+  if (median === null) return TOL_MIN_MS;
   return Math.min(TOL_MAX_MS, Math.max(TOL_MIN_MS, 2 * median));
 }
+
+/** How often CoinGecko price points come, said honestly in every touch_by rule. */
+export const TOUCH_BY_GRANULARITY_NOTE =
+  "Checked on CoinGecko price points: about every 5 minutes for the last day, hourly for older periods.";
 
 function normalizePoints(raw: Array<[number, number]>): PricePoint[] {
   return raw
@@ -202,6 +212,10 @@ export function createCoinGeckoPriceResolver(
       params: fetch.params,
       points_count: considered.length,
       points_sha256: pointsSha256(considered),
+      median_gap_minutes: (() => {
+        const gap = medianGapMs(considered);
+        return gap === null ? null : Math.round((gap / 60_000) * 10) / 10;
+      })(),
       deciding_point: deciding === null ? null : { t_ms: deciding.t, price_usd: deciding.price },
       fetched_at: iso(new Date(nowMs)),
     };
@@ -244,7 +258,7 @@ export function createCoinGeckoPriceResolver(
       }
 
       const bound = parsed.direction === "above" ? "or more" : "or less";
-      return `${label} will reach ${price} ${bound} at any time before ${formatUtc(parsed.end_at, false)}.`;
+      return `${label} will reach ${price} ${bound} at any time before ${formatUtc(parsed.end_at, false)}. ${TOUCH_BY_GRANULARITY_NOTE}`;
     },
 
     async resolve(claim: ClaimForResolve, now: Date): Promise<Resolution> {

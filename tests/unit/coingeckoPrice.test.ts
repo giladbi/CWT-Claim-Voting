@@ -191,14 +191,14 @@ describe("U-21 describe", () => {
   it("touch_by above", () => {
     const rule = baseRule({ target_usd: "150000", comparator: "touch_by" });
     expect(resolver.describe(rule)).toBe(
-      "Bitcoin (BTC) will reach $150,000 or more at any time before 15 Dec 2026, 14:00 UTC.",
+      "Bitcoin (BTC) will reach $150,000 or more at any time before 15 Dec 2026, 14:00 UTC. Checked on CoinGecko price points: about every 5 minutes for the last day, hourly for older periods.",
     );
   });
 
   it("touch_by below", () => {
     const rule = baseRule({ target_usd: "150000", direction: "below", comparator: "touch_by" });
     expect(resolver.describe(rule)).toBe(
-      "Bitcoin (BTC) will reach $150,000 or less at any time before 15 Dec 2026, 14:00 UTC.",
+      "Bitcoin (BTC) will reach $150,000 or less at any time before 15 Dec 2026, 14:00 UTC. Checked on CoinGecko price points: about every 5 minutes for the last day, hourly for older periods.",
     );
   });
 

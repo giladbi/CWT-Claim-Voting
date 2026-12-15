@@ -59,6 +59,21 @@ function parseTweetUrl(raw: string): ParsedTweetUrl | null {
   return { handle: match[1], id: match[2] };
 }
 
+/** X ids are snowflakes: the top bits are ms since the X epoch (2010-11-04). */
+const X_EPOCH_MS = 1288834974657n;
+
+/**
+ * Post time read from a status id, as an ISO string. Returns null when the id
+ * is not a usable snowflake (too small, or a time outside a sane range).
+ */
+export function postedAtFromStatusId(id: string): string | null {
+  if (!/^\d{1,20}$/.test(id)) return null;
+  const ms = Number((BigInt(id) >> 22n) + X_EPOCH_MS);
+  // Snowflakes started in Nov 2010; ids before that carry no time.
+  if (!Number.isFinite(ms) || ms <= Number(X_EPOCH_MS) || ms > Date.now() + 86_400_000) return null;
+  return new Date(ms).toISOString();
+}
+
 function canonicalUrl(parsed: ParsedTweetUrl): string {
   return `https://x.com/${parsed.handle}/status/${parsed.id}`;
 }
@@ -218,7 +233,7 @@ export function createXFetcher(options: XFetcherOptions = {}): SourceFetcher {
       url: canonicalUrl(parsed),
       externalId: id,
       authorHandle: username,
-      postedAt: createdAt,
+      postedAt: createdAt ?? postedAtFromStatusId(id),
       text: finishText(text),
       textOrigin: "post_text",
       fetchedAt: new Date().toISOString(),
@@ -265,7 +280,7 @@ export function createXFetcher(options: XFetcherOptions = {}): SourceFetcher {
       url: canonical,
       externalId: parsed.id,
       authorHandle: parsed.handle,
-      postedAt: null,
+      postedAt: postedAtFromStatusId(parsed.id),
       text: finishText(text),
       textOrigin: "post_text",
       fetchedAt: new Date().toISOString(),

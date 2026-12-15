@@ -112,7 +112,7 @@ describe("mode B: oEmbed (no token)", () => {
       url: CANONICAL,
       externalId: TWEET_ID,
       authorHandle: HANDLE,
-      postedAt: null,
+      postedAt: "2020-03-02T19:54:56.824Z",
       text: TWEET_TEXT,
       textOrigin: "post_text",
     });
