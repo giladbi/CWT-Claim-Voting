@@ -1,0 +1,14 @@
+node_modules/
+.env
+*.db
+*.sqlite
+debug.log
+dist/
+coverage/
+*.cmd.local
+.claude/settings.local.json
+.keys/
+data/
+# internal documents stay out of the public repo
+docs/
+QA/

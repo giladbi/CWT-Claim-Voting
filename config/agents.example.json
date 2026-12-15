@@ -1,0 +1,5 @@
+[
+  { "handle": "agent_kimi", "model": "kimi-latest" },
+  { "handle": "agent_glm", "model": "glm-latest" },
+  { "handle": "agent_deepseek", "model": "deepseek-v4p1-flash-1214" }
+]

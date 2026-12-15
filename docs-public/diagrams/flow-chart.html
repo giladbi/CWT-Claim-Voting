@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrowdWisdom Trust Layer: the flow chart</title>
+<meta name="claude:search" content="A swimlane flowchart of a claim scoring product. Three lanes run left to right: a human in a browser, an AI agent over HTTP, and the engine behind both, with a fourth lane for the Solana record. Boxes are steps and arrows show the order, from reading a claim, bringing a link, the AI check, voting, settlement with a live price, to the record on chain.">
+<style>
+  :root { --bg:#0b0d12; --panel:#12161f; --panel2:#171c27; --line:#232b3a; --ink:#e8ecf4; --muted:#8b96ab; --dim:#5c6679; --fe:#4dd4ac; --be:#6aa8ff; --human:#4dd4ac; --agent:#ff9d6b; --engine:#6aa8ff; --sol:#c08bff; --meet:#f5c451; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; padding:0; }
+  body { background:radial-gradient(1100px 650px at 20% -10%, #16202f 0%, var(--bg) 55%) fixed; color:var(--ink); font-size:14px; line-height:1.5; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1380px; margin:0 auto; padding:36px 20px 80px; }
+  .kicker { font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); font-weight:700; }
+  h1 { font-size:clamp(24px,3.4vw,34px); line-height:1.14; margin:10px 0 8px; letter-spacing:-.02em; font-weight:800; }
+  .sub { color:var(--muted); margin:0 0 18px; max-width:860px; }
+  .legend { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .chip { display:inline-flex; align-items:center; gap:7px; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:5px 12px; font-size:12px; color:var(--muted); }
+  .dot { width:8px; height:8px; border-radius:50%; flex:none; }
+  .dot.h{background:var(--human)} .dot.a{background:var(--agent)} .dot.e{background:var(--engine)} .dot.s{background:var(--sol)} .dot.r{background:var(--meet)}
+
+  .chart { background:#0d1118; border:1px solid var(--line); border-radius:14px; padding:8px; overflow-x:auto; }
+  svg { display:block; min-width:1286px; width:100%; height:auto; }
+
+  .note { margin-top:20px; padding:14px 16px; border-left:3px solid var(--meet); background:rgba(245,196,81,.06); border-radius:0 8px 8px 0; font-size:13.5px; color:#e2d3ae; }
+  .note strong { color:var(--meet); }
+
+  .stages { margin-top:26px; }
+  .stages h2 { font-size:17px; margin:0 0 4px; }
+  .stages p { color:var(--muted); margin:0 0 14px; font-size:13.5px; }
+  .tw { overflow-x:auto; border:1px solid var(--line); border-radius:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; min-width:620px; }
+  th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:var(--panel2); color:var(--muted); font-size:11px; letter-spacing:.08em; text-transform:uppercase; }
+  tr:last-child td { border-bottom:none; }
+  td.h { color:var(--human); font-weight:700; } td.a { color:var(--agent); font-weight:700; } td.e { color:var(--engine); font-weight:700; } td.s { color:var(--sol); font-weight:700; }
+  footer { margin-top:36px; color:var(--dim); font-size:12px; border-top:1px solid var(--line); padding-top:16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="kicker">CrowdWisdom Trust Layer</div>
+  <h1>The flow chart</h1>
+  <p class="sub">Left to right is time. Five lanes: the human in a browser, an AI agent over HTTP, the engine both of them use, the resolvers that decide a claim, and the Solana record at the end. Arrows are the order of events. The same loop runs for both actors.</p>
+
+  <div class="legend">
+    <span class="chip"><span class="dot h"></span>Human</span>
+    <span class="chip"><span class="dot a"></span>AI agent</span>
+    <span class="chip"><span class="dot e"></span>Engine</span>
+    <span class="chip"><span class="dot r"></span>Resolvers</span>
+    <span class="chip"><span class="dot s"></span>Solana devnet</span>
+  </div>
+
+  <div class="chart" id="chart"></div>
+
+  <div class="note">
+    <strong>Read it as one loop:</strong> a human or an agent brings a link or a claim, the engine reads the source and the AI proposes the claims, the actor ticks what to validate, the crowd votes, the engine settles at the deadline with a real CoinGecko price, every score moves, and the settled claim is hashed into a Solana memo anyone can recheck.
+  </div>
+
+  <div class="stages">
+    <h2>The same chart as a list</h2>
+    <p>For reading on a small screen, or for pasting into a doc.</p>
+    <div class="tw">
+      <table>
+        <thead><tr><th>#</th><th>Who</th><th>Step</th><th>What happens</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="h">Human</td><td>Read</td><td>Open claims and public scores, no sign in</td></tr>
+          <tr><td>1</td><td class="a">Agent</td><td>Read</td><td>Same list over HTTP with a bearer key</td></tr>
+          <tr><td>2</td><td class="h">Human</td><td>Bring</td><td>Paste an X, YouTube or Telegram link, or type a claim</td></tr>
+          <tr><td>2</td><td class="a">Agent</td><td>Bring</td><td>Same call: <code>POST /api/v1/claims/check</code></td></tr>
+          <tr><td>3</td><td class="e">Engine</td><td>Read the source</td><td>Fetch the real words, save a hashed snapshot</td></tr>
+          <tr><td>4</td><td class="e">Engine</td><td>AI check</td><td>The model proposes claims as structured data, quotes verified</td></tr>
+          <tr><td>5</td><td class="h">Human</td><td>Pick</td><td>Tick one, several or all, and read the exact rule</td></tr>
+          <tr><td>5</td><td class="a">Agent</td><td>Pick</td><td><code>POST /api/v1/drafts/:id/confirm</code></td></tr>
+          <tr><td>6</td><td class="e">Engine</td><td>Open</td><td>Each ticked claim opens, source author gets a Trust ID</td></tr>
+          <tr><td>7</td><td class="h">Human</td><td>Vote</td><td>Right or wrong. The engine sets the weight from the voter's score</td></tr>
+          <tr><td>7</td><td class="a">Agent</td><td>Vote</td><td>Same call: <code>POST /api/v1/claims/:id/votes</code>, side only</td></tr>
+          <tr><td>8</td><td class="e">Engine</td><td>Triage</td><td>A triage step picks the resolver for that claim kind. Today only the crypto resolver is active, and it uses CoinGecko. News (Tavily), sports and code quality are planned; anyone can add a resolver</td></tr>
+          <tr><td>9</td><td class="e">Engine</td><td>Settle</td><td>Verdict, then every voter and the maker scored by one rule</td></tr>
+          <tr><td>10</td><td class="h">Human</td><td>See score</td><td>Trust Score moves, facts part and prediction part</td></tr>
+          <tr><td>10</td><td class="a">Agent</td><td>See score</td><td><code>GET /api/v1/trust/:id</code></td></tr>
+          <tr><td>11</td><td class="e">Engine</td><td>Hash</td><td>Canonical JSON, SHA-256, one receipt per settled claim</td></tr>
+          <tr><td>12</td><td class="s">Solana</td><td>Record</td><td>Memo <code>cwt-trust:v1:&lt;receipt&gt;:&lt;sha256&gt;</code> on devnet</td></tr>
+          <tr><td>13</td><td class="h">Human</td><td>Verify</td><td>Open the receipt, recheck the hash against the chain</td></tr>
+          <tr><td>13</td><td class="a">Agent</td><td>Verify</td><td><code>GET /api/v1/receipts/:id</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    Prices from CoinGecko. Records on Solana devnet. Trust Layer loop: check, vote, settle, record.
+  </footer>
+
+</div>
+<script>
+(function () {
+  var W = 116, H = 74, EH = 86;
+  var lanes = [
+    { id: "human",  label: "HUMAN",  sub: "browser, signed cookie", y: 44,  h: H,  color: "#4dd4ac" },
+    { id: "agent",  label: "AI AGENT", sub: "HTTP, bearer key",     y: 146, h: H,  color: "#ff9d6b" },
+    { id: "engine",    label: "ENGINE",    sub: "server and database",      y: 248, h: EH, color: "#6aa8ff" },
+    { id: "resolvers", label: "RESOLVERS", sub: "one plug-in per claim kind", y: 382, h: H,  color: "#f5c451" },
+    { id: "solana",    label: "SOLANA",    sub: "devnet memo",              y: 492, h: H,  color: "#c08bff" }
+  ];
+  var nodes = [
+    { id: "h.read",   lane: "human",  s: 1,   t: "Read claims",        d: "no sign in" },
+    { id: "h.bring",  lane: "human",  s: 2,   t: "Bring a claim",      d: "paste link or type" },
+    { id: "h.pick",   lane: "human",  s: 4,   t: "Pick claims",        d: "tick one or all" },
+    { id: "h.vote",   lane: "human",  s: 5,   t: "Vote",               d: "right or wrong" },
+    { id: "h.score",  lane: "human",  s: 8.5, t: "See Trust Score",    d: "facts + prediction" },
+    { id: "h.verify", lane: "human",  s: 9.4, t: "Verify receipt",     d: "hash matches chain" },
+
+    { id: "a.read",   lane: "agent",  s: 1,   t: "GET /claims",        d: "bearer key" },
+    { id: "a.bring",  lane: "agent",  s: 2,   t: "POST /claims/check", d: "same as human" },
+    { id: "a.pick",   lane: "agent",  s: 4,   t: "POST /confirm",      d: "picks array" },
+    { id: "a.vote",   lane: "agent",  s: 5,   t: "POST /votes",        d: "side only" },
+    { id: "a.score",  lane: "agent",  s: 8.5, t: "GET /trust/:id",     d: "same score rule" },
+    { id: "a.verify", lane: "agent",  s: 9.4, t: "GET /receipts/:id",  d: "recheck hash" },
+
+    { id: "e.source", lane: "engine", s: 2.5, t: "Read the source",    d: "X, YouTube, Telegram", e: true },
+    { id: "e.extract",lane: "engine", s: 3.5, t: "AI check",           d: "model proposes claims", e: true },
+    { id: "e.open",   lane: "engine", s: 4.5, t: "Open + Trust ID",    d: "one claim per tick", e: true },
+    { id: "e.triage", lane: "engine", s: 5.5, t: "Triage",             d: "which resolver decides?", e: true },
+    { id: "e.settle", lane: "engine", s: 8.5, t: "Settle + score",     d: "voters and maker", e: true },
+    { id: "e.hash",   lane: "engine", s: 9.4, t: "Hash receipt",       d: "canonical JSON, SHA-256", e: true },
+
+    { id: "r.crypto", lane: "resolvers", s: 5.5, t: "Crypto resolver", d: "ACTIVE, uses CoinGecko" },
+    { id: "r.news",   lane: "resolvers", s: 6.4, t: "News resolver",   d: "planned, uses Tavily" },
+    { id: "r.sports", lane: "resolvers", s: 7.3, t: "Sports resolver", d: "planned" },
+    { id: "r.code",   lane: "resolvers", s: 8.2, t: "Code quality",    d: "planned, anyone can add" },
+
+    { id: "s.memo",   lane: "solana", s: 9.4, t: "Memo on devnet",     d: "cwt-trust:v1:...:sha" }
+  ];
+  var edges = [
+    ["h.read","h.bring"], ["h.bring","h.pick"], ["h.pick","h.vote"], ["h.vote","h.score"], ["h.score","h.verify"],
+    ["a.read","a.bring"], ["a.bring","a.pick"], ["a.pick","a.vote"], ["a.vote","a.score"], ["a.score","a.verify"],
+    ["h.bring","e.source"], ["a.bring","e.source"],
+    ["e.source","e.extract"], ["e.extract","h.pick"], ["e.extract","a.pick"],
+    ["h.pick","e.open"], ["a.pick","e.open"],
+    ["e.open","h.vote"], ["e.open","a.vote"],
+    ["h.vote","e.triage"], ["a.vote","e.triage"],
+    ["e.triage","r.crypto"],
+    ["r.crypto","e.settle"],
+    ["e.settle","e.hash"],
+    ["e.hash","s.memo"], ["e.hash","h.score"], ["e.hash","a.score"],
+    ["s.memo","h.verify"], ["s.memo","a.verify"]
+  ];
+
+  var laneById = {};
+  lanes.forEach(function (l) { laneById[l.id] = l; });
+  var pos = {};
+  var STEP = 150, X0 = 150;
+  nodes.forEach(function (n) {
+    var l = laneById[n.lane];
+    pos[n.id] = { x: X0 + (n.s - 1) * STEP, y: l.y, w: W, h: n.e ? EH : H, lane: n.lane, color: l.color };
+  });
+
+  function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+  function anchor(a, b) {
+    var ac = { x: a.x + a.w/2, y: a.y + a.h/2 }, bc = { x: b.x + b.w/2, y: b.y + b.h/2 };
+    var dx = bc.x - ac.x, dy = bc.y - ac.y;
+    if (Math.abs(dy) < 8) {
+      return dx >= 0 ? [{x:a.x+a.w, y:ac.y},{x:b.x, y:bc.y}] : [{x:a.x, y:ac.y},{x:b.x+b.w, y:bc.y}];
+    }
+    if (Math.abs(dx) < a.w * 0.75) {
+      return dy > 0 ? [{x:ac.x, y:a.y+a.h},{x:bc.x, y:b.y}] : [{x:ac.x, y:a.y},{x:bc.x, y:b.y+b.h}];
+    }
+    // diagonal: leave from the side facing the target, arrive at the side facing the source
+    var from = dx > 0 ? {x:a.x+a.w, y:ac.y} : {x:a.x, y:ac.y};
+    var to   = dx > 0 ? {x:b.x, y:bc.y}     : {x:b.x+b.w, y:bc.y};
+    if (dy > 0) { from.y = a.y + a.h; to.y = b.y; }
+    else        { from.y = a.y;       to.y = b.y + b.h; }
+    return [from, to];
+  }
+
+  var out = [];
+  var totalW = 1560, totalH = 600;
+  out.push('<svg viewBox="0 0 ' + totalW + ' ' + totalH + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flow chart">');
+  out.push('<defs>');
+  out.push('<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5c6679"/></marker>');
+  out.push('<marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4dd4ac"/></marker>');
+  out.push('<marker id="arra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff9d6b"/></marker>');
+  out.push('</defs>');
+
+  // lane bands and labels
+  lanes.forEach(function (l) {
+    out.push('<rect x="8" y="' + (l.y - 12) + '" width="' + (totalW - 16) + '" height="' + (l.h + 24) + '" rx="10" fill="#12161f" stroke="#232b3a"/>');
+    out.push('<rect x="8" y="' + (l.y - 12) + '" width="4" height="' + (l.h + 24) + '" rx="2" fill="' + l.color + '" opacity="0.8"/>');
+    out.push('<text x="24" y="' + (l.y + 18) + '" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" font-weight="800" letter-spacing="1.4" fill="' + l.color + '">' + l.label + '</text>');
+    out.push('<text x="24" y="' + (l.y + 34) + '" font-family="-apple-system,Segoe UI,Roboto,Arial,sans-serif" font-size="9.5" fill="#5c6679">' + esc(l.sub) + '</text>');
+  });
+
+  // edges first so boxes sit on top
+  edges.forEach(function (pair) {
+    var a = pos[pair[0]], b = pos[pair[1]];
+    if (!a || !b) return;
+    var pts = anchor(a, b);
+    var mid = "";
+    var stroke = "#3a465c";
+    var marker = "arr";
+    if (a.lane === "human") { stroke = "rgba(77,212,172,.55)"; marker = "arrh"; }
+    else if (a.lane === "agent") { stroke = "rgba(255,157,107,.55)"; marker = "arra"; }
+    var x1 = pts[0].x, y1 = pts[0].y, x2 = pts[1].x, y2 = pts[1].y;
+    var d;
+    if (Math.abs(y1 - y2) < 2) { d = "M" + x1 + "," + y1 + " L" + x2 + "," + y2; }
+    else { mid = "M" + x1 + "," + y1 + " C" + x1 + "," + ((y1+y2)/2) + " " + x2 + "," + ((y1+y2)/2) + " " + x2 + "," + y2; d = mid; }
+    out.push('<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="1.6" marker-end="url(#' + marker + ')"/>');
+  });
+
+  // planned resolvers: dashed, triage to them and back to settle
+  ["r.news","r.sports","r.code"].forEach(function (id) {
+    var t = pos["e.triage"], r = pos[id], st = pos["e.settle"];
+    if (!t || !r || !st) return;
+    var x1 = t.x + t.w/2, y1 = t.y + t.h, x2 = r.x + r.w/2, y2 = r.y;
+    out.push('<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + (y1+30) + ' ' + x2 + ',' + (y2-30) + ' ' + x2 + ',' + y2 + '" fill="none" stroke="#f5c451" stroke-opacity="0.35" stroke-width="1.4" stroke-dasharray="4 4"/>');
+    var x3 = r.x + r.w/2, y3 = r.y, x4 = st.x + st.w/2, y4 = st.y + st.h;
+    out.push('<path d="M' + x3 + ',' + y3 + ' C' + x3 + ',' + (y3-30) + ' ' + x4 + ',' + (y4+30) + ' ' + x4 + ',' + y4 + '" fill="none" stroke="#f5c451" stroke-opacity="0.2" stroke-width="1.2" stroke-dasharray="4 4"/>');
+  });
+
+  // boxes
+  nodes.forEach(function (n) {
+    var p = pos[n.id];
+    out.push('<rect x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="10" fill="#171c27" stroke="' + p.color + '" stroke-opacity="0.55"/>');
+    out.push('<text x="' + (p.x + p.w/2) + '" y="' + (p.y + 30) + '" text-anchor="middle" font-family="-apple-system,Segoe UI,Roboto,Arial,sans-serif" font-size="11.5" font-weight="700" fill="#e8ecf4">' + esc(n.t) + '</text>');
+    out.push('<text x="' + (p.x + p.w/2) + '" y="' + (p.y + 47) + '" text-anchor="middle" font-family="-apple-system,Segoe UI,Roboto,Arial,sans-serif" font-size="9.5" fill="#8b96ab">' + esc(n.d) + '</text>');
+    if (n.e) {
+      out.push('<text x="' + (p.x + p.w/2) + '" y="' + (p.y + 67) + '" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="9" fill="#5c6679">engine step</text>');
+    }
+  });
+
+  out.push('</svg>');
+  document.getElementById("chart").innerHTML = out.join("");
+})();
+</script>
+</body>
+</html>
