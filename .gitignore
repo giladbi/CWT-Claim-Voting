@@ -12,3 +12,7 @@ data/
 # internal documents stay out of the public repo
 docs/
 QA/
+
+# local test output and SuperPredictors DB probes (2026-12-15): never public
+tests/live/out/
+tests/live/sp_*.mjs

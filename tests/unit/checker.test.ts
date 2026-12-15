@@ -92,12 +92,12 @@ describe("U-11 candidate validation", () => {
     expect(result.message).toMatch(/positive decimal/);
   });
 
-  it("rejects an end time in the past", () => {
+  it("rejects an end time in the past with outcome_known", () => {
     const result = validateCandidate(priceCandidate({ endAt: isoIn(-HOUR) }), opts());
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.code).toBe("bad_rule");
-    expect(result.message).toMatch(/past/);
+    expect(result.code).toBe("outcome_known");
+    expect(result.message).toMatch(/ended on .* before today/);
   });
 
   it("rejects an end time 10 minutes ahead", () => {

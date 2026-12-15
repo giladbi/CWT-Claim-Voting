@@ -20,6 +20,7 @@ import { createBasicScoreProvider } from "./scoring/provider.js";
 import { listScoreEvents } from "./db/repo/voting.js";
 import { runSettlement } from "./settle/job.js";
 import { runAnchorJob } from "./anchor/job.js";
+import { takeDailyUnit } from "./guard/dailyCounter.js";
 
 loadEnvFile();
 const config = loadConfig();
@@ -49,7 +50,24 @@ registerResolver(createEvidenceQuoteResolver());
 // Source intake reads outside pages, so it is off in mock mode.
 if (!mock) {
   registerSourceFetcher(createXFetcher({ bearerToken: config.xBearerToken }));
-  registerSourceFetcher(createYouTubeFetcher({ apiKey: config.youtubeApiKey }));
+  // Paid YouTube transcripts through Apify: on only with a token and a daily
+  // limit above 0. The limit is one counter for the whole site, in the database.
+  const apifyOn = config.apifyToken.length > 0 && config.apifyYtDailyLimit > 0;
+  registerSourceFetcher(
+    createYouTubeFetcher({
+      apiKey: config.youtubeApiKey,
+      ...(apifyOn
+        ? {
+            apify: {
+              token: config.apifyToken,
+              actorId: config.apifyYtActor,
+              timeoutMs: config.apifyYtTimeoutSeconds * 1000,
+              takeBudget: () => takeDailyUnit(db, "apify_yt", config.apifyYtDailyLimit, realClock.now()),
+            },
+          }
+        : {}),
+    }),
+  );
   registerSourceFetcher(createTelegramFetcher());
 }
 

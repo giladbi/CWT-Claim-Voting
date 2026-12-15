@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import Big from "big.js";
 import type { Db } from "../db/db.js";
 import type { Clock } from "../core/clock.js";
 import { addMinutes, iso } from "../core/clock.js";
@@ -17,6 +18,7 @@ import { ensureSourceTrustId } from "../db/repo/trustIds.js";
 import { validateCandidate } from "../claims/validate.js";
 import { dropUnverified } from "../claims/quote.js";
 import { getResolver } from "../resolvers/resolver.js";
+import { formatUsd } from "../resolvers/coingeckoPrice.js";
 import { fetcherForUrl } from "../sources/registry.js";
 import { MAX_SOURCE_TEXT, SourceFetchError, type FetchedSource } from "../sources/types.js";
 import type { CoinGeckoClient } from "../coingecko/client.js";
@@ -28,9 +30,17 @@ export interface IntakeDeps {
   coingecko: CoinGeckoClient;
 }
 
+/** Why a candidate is not checkable, in plain words. Set only when checkable is false. */
+export interface CandidateReason {
+  code: "not_checkable" | "bad_rule" | "outcome_known";
+  message: string;
+}
+
 export interface CandidateView {
   index: number;
   checkable: boolean;
+  /** Present when checkable is false: the server's reason, which can differ from the model's note. */
+  reason?: CandidateReason;
   kind: ClaimKind | "other";
   statement: string;
   quote: string | null;
@@ -75,23 +85,51 @@ function tokenPair(): { token: string; tokenSha256: string } {
   return { token, tokenSha256: sha256(token) };
 }
 
+/** Drops the "bad rule:" style prefix and starts with a capital letter. */
+export function plainReason(message: string): string {
+  const text = message.replace(/^(bad rule|not checkable|outcome known):\s*/i, "").trim();
+  return text.length > 0 ? text.charAt(0).toUpperCase() + text.slice(1) : "This claim cannot be checked yet";
+}
+
 export function closesAtFor(opensAt: Date, endAt: Date): Date {
   return new Date(opensAt.getTime() + Math.floor((endAt.getTime() - opensAt.getTime()) / 2));
 }
 
-/** Picks the best asset from CoinGecko search, or offers up to 3 options. */
+/**
+ * Cleans a cashtag or ticker before a CoinGecko search: "$BTC" becomes "BTC",
+ * "ETH.X" becomes "ETH", "SOLUSDT" becomes "SOL".
+ */
+export function cleanAssetQuery(query: string): string {
+  return query
+    .trim()
+    .replace(/^[$#]+/, "")
+    .replace(/\.(x|usdt|usdc|usd)$/i, "")
+    .replace(/(usdt|usdc|usd)$/i, (suffix) => (suffix.length < query.trim().length ? "" : suffix))
+    .trim();
+}
+
+function normAsset(value: string): string {
+  return value.toLowerCase().replace(/[\s$-]/g, "");
+}
+
+/**
+ * Picks the asset from CoinGecko search. Only an exact match (symbol, name or
+ * id) is taken automatically; anything else is offered as options and the
+ * submitter chooses. Among exact matches the best market cap rank wins.
+ */
 async function resolveAsset(
   coingecko: CoinGeckoClient,
   query: string,
 ): Promise<{ asset: { id: string; symbol: string; name: string } | null; options: CandidateView["assetOptions"] }> {
-  const results = await coingecko.search(query);
+  const cleaned = cleanAssetQuery(query);
+  if (cleaned.length === 0) return { asset: null, options: [] };
+  const results = await coingecko.search(cleaned);
   if (results.length === 0) return { asset: null, options: [] };
-  const q = query.trim().toLowerCase();
+  const q = normAsset(cleaned);
   const exact = results.filter(
-    (r) => r.symbol.toLowerCase() === q || r.name.toLowerCase() === q || r.id.toLowerCase() === q,
+    (r) => normAsset(r.symbol) === q || normAsset(r.name) === q || normAsset(r.id) === q,
   );
-  const pool = exact.length > 0 ? exact : results;
-  const sorted = [...pool].sort((a, b) => (a.market_cap_rank ?? 1e9) - (b.market_cap_rank ?? 1e9));
+  const sorted = [...exact].sort((a, b) => (a.market_cap_rank ?? 1e9) - (b.market_cap_rank ?? 1e9));
   const options = sorted.slice(0, 3).map((r) => ({
     id: r.id,
     symbol: r.symbol,
@@ -102,7 +140,15 @@ async function resolveAsset(
     // Two or more equal matches: the submitter chooses.
     return { asset: null, options };
   }
-  const only = sorted[0]!;
+  const only = sorted[0];
+  if (!only) {
+    // No exact match: never guess. Offer what the search found.
+    const near = [...results]
+      .sort((a, b) => (a.market_cap_rank ?? 1e9) - (b.market_cap_rank ?? 1e9))
+      .slice(0, 3)
+      .map((r) => ({ id: r.id, symbol: r.symbol, name: r.name, marketCapRank: r.market_cap_rank ?? null }));
+    return { asset: null, options: near };
+  }
   return { asset: { id: only.id, symbol: only.symbol, name: only.name }, options: [] };
 }
 
@@ -111,6 +157,7 @@ async function buildCryptoRule(
   candidate: CheckCandidate,
   now: Date,
   chosenAssetId?: string,
+  ruleStartAt: Date = now,
 ): Promise<{ rule: PriceRule; ruleText: string; assetOptions: CandidateView["assetOptions"] }> {
   const resolver = getResolver("coingecko-price");
   if (!resolver) throw new IntakeError(500, "resolver_missing", "The price resolver is not registered.");
@@ -122,9 +169,10 @@ async function buildCryptoRule(
     if (hit) asset = { id: hit.id, symbol: hit.symbol, name: hit.name };
   } else if (candidate.assetQuery) {
     const resolved = await resolveAsset(coingecko, candidate.assetQuery);
-    if (!resolved.asset && resolved.options.length > 1) {
-      // Several coins match: keep the best ranked one as the provisional asset so
-      // the rule exists, and let the submitter swap it when confirming.
+    if (!resolved.asset && resolved.options.length > 0) {
+      // Several coins match, or none matched exactly: keep the best ranked one as
+      // the provisional asset so the rule exists, and let the submitter choose
+      // when confirming.
       assetOptions = resolved.options;
       const top = resolved.options[0];
       if (top) asset = { id: top.id, symbol: top.symbol, name: top.name };
@@ -146,7 +194,7 @@ async function buildCryptoRule(
     direction: candidate.direction ?? "above",
     comparator: candidate.comparator ?? "at_time",
     target_usd: candidate.targetUsd ?? "0",
-    start_at: iso(now),
+    start_at: iso(ruleStartAt),
     end_at: iso(endAt),
   };
   let parsed: PriceRule;
@@ -154,6 +202,31 @@ async function buildCryptoRule(
     parsed = resolver.validateRule(rule) as PriceRule;
   } catch (error) {
     throw new IntakeError(422, "bad_rule", `The claim's rule is not valid: ${(error as Error).message}`);
+  }
+  // A touch_by target the price already meets would settle right at once and
+  // move the score for nothing. Refuse it and say why.
+  const assetId = parsed.asset.type === "coingecko_id" ? parsed.asset.id : undefined;
+  if (parsed.comparator === "touch_by" && assetId) {
+    try {
+      const prices = await coingecko.simplePrice([assetId]);
+      const current = prices[assetId];
+      if (current !== undefined) {
+        const currentBig = new Big(current);
+        const target = new Big(parsed.target_usd);
+        const met = parsed.direction === "above" ? currentBig.gte(target) : currentBig.lte(target);
+        if (met) {
+          const bound = parsed.direction === "above" ? "or more" : "or less";
+          throw new IntakeError(
+            422,
+            "already_true",
+            `The target is already met: ${parsed.asset.name ?? parsed.asset.id} is at $${formatUsd(currentBig.toFixed())} now, and the claim says it will reach $${formatUsd(parsed.target_usd)} ${bound}. Pick a target the price has not reached yet.`,
+          );
+        }
+      }
+    } catch (error) {
+      if (error instanceof IntakeError) throw error;
+      // Price lookup failed: do not block the check on it.
+    }
   }
   return { rule: parsed, ruleText: resolver.describe(parsed), assetOptions };
 }
@@ -204,7 +277,13 @@ export async function runCheck(
     throw new IntakeError(400, "text_too_long", `Keep it under ${maxText} characters.`);
   }
 
-  const output: CheckOutput = await checker.check({ mode: input.mode, now: iso(now), text });
+  // A third-party post is read at the time it was written, not today: "today"
+  // in a post from 17 Nov means 17 Nov. The rule starts at the post time too.
+  const postedAtRaw = input.mode === "third_party" ? (fetched?.postedAt ?? input.sourcePostedAt ?? null) : null;
+  const postedAtMs = postedAtRaw ? Date.parse(postedAtRaw) : Number.NaN;
+  const ruleNow = Number.isFinite(postedAtMs) && postedAtMs < now.getTime() ? new Date(postedAtMs) : now;
+
+  const output: CheckOutput = await checker.check({ mode: input.mode, now: iso(ruleNow), text });
 
   let sourceId: string | null = null;
   let claimant: TrustId = input.submitter;
@@ -248,15 +327,28 @@ export async function runCheck(
   }
 
   const views: CandidateView[] = [];
+  let skippedSpam = 0;
+  let skippedSpamFlags: string[] = [];
   for (const candidate of candidates.slice(0, 5)) {
     const check = validateCandidate(candidate, { now, mode: input.mode, text });
     if (!check.ok) {
       if (check.code === "flagged") {
-        throw new IntakeError(422, "flagged", check.message, { flags: check.flags ?? [] });
+        const flags = check.flags ?? [];
+        // For a third-party post the submitter is not the spammer: a "spam"
+        // flag (a trade signal that ends with a channel link) drops only that
+        // candidate. Abuse and private-person flags still refuse the draft.
+        const spamOnly = flags.length > 0 && flags.every((flag) => flag === "spam");
+        if (input.mode === "third_party" && spamOnly) {
+          skippedSpam += 1;
+          skippedSpamFlags = flags;
+          continue;
+        }
+        throw new IntakeError(422, "flagged", check.message, { flags });
       }
       views.push({
         index: views.length,
         checkable: false,
+        reason: { code: check.code, message: plainReason(check.message) },
         kind: candidate.kind,
         statement: candidate.statement,
         quote: candidate.quote,
@@ -278,7 +370,7 @@ export async function runCheck(
     let assetOptions: CandidateView["assetOptions"] = [];
     let closesAt: string | null = null;
     if (check.kind === "crypto_price") {
-      const built = await buildCryptoRule(coingecko, normalised, now, input.chosenAssetId);
+      const built = await buildCryptoRule(coingecko, normalised, now, input.chosenAssetId, ruleNow);
       rule = built.rule;
       ruleText = built.ruleText;
       assetOptions = built.assetOptions;
@@ -334,6 +426,9 @@ export async function runCheck(
   }
 
   if (views.length === 0) {
+    if (skippedSpam > 0) {
+      throw new IntakeError(422, "flagged", "flagged as spam", { flags: skippedSpamFlags });
+    }
     throw new IntakeError(422, "no_candidates", "No checkable claim was found in that text.");
   }
 

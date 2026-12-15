@@ -154,6 +154,8 @@ export interface DraftCandidateView {
   confidence: number;
   closesAt: string | null;
   endAt: string | null;
+  /** Why the server refused it (2026-12-15), shown before the model's note. */
+  reason?: { code: string; message: string };
 }
 
 export function draftPage(input: {
@@ -171,6 +173,7 @@ export function draftPage(input: {
       if (!c.checkable) {
         return `<div class="card"><span class="chip">Not checkable</span>
 <p><b>${escapeHtml(truncate(c.statement, 200))}</b></p>
+${c.reason?.message ? `<p class="bad">${escapeHtml(c.reason.message)}</p>` : ""}
 <p class="small">${escapeHtml(c.note || "This cannot be settled by data yet.")}${c.missing.length ? ` Missing: ${escapeHtml(c.missing.join(", "))}.` : ""}</p></div>`;
       }
       const options = c.assetOptions.length
@@ -402,8 +405,21 @@ export function verifyPage(input: {
   verification: { hashRecomputed: boolean; memoFound: boolean; hashesMatch: boolean; recomputedSha256: string; memoSha256: string | null };
 }): string {
   const tick = (ok: boolean) => (ok ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>');
+  // Three states: the hash matches, the memo is not on chain yet (nothing to
+  // compare, so not a mismatch), or the memo is on chain and differs.
+  const pending = !input.verification.hashesMatch && input.memo === null;
+  const headline = input.verification.hashesMatch
+    ? { cls: "ok", text: "Hash matches" }
+    : pending
+      ? {
+          cls: "small",
+          text: input.txSignature
+            ? "Memo not found on Solana yet. The transaction was sent and is waiting for confirmation; check again in a minute."
+            : "Not saved on Solana yet.",
+        }
+      : { cls: "bad", text: "Hash does not match" };
   return `<h1>Verify record ${escapeHtml(input.receiptId)}</h1>
-<p class="${input.verification.hashesMatch ? "ok" : "bad"}"><b>${input.verification.hashesMatch ? "Hash matches" : "Hash does not match"}</b></p>
+<p class="${headline.cls}"><b>${headline.text}</b></p>
 <table>
 <tr><td>Record hash recomputed</td><td>${tick(input.verification.hashRecomputed)}</td></tr>
 <tr><td>Memo found on Solana</td><td>${tick(input.verification.memoFound)}</td></tr>

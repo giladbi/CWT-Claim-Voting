@@ -4,7 +4,8 @@ import type { CheckCandidate } from "../core/types.js";
 
 const REJECT_FLAGS = new Set(["spam", "abuse", "private_person"]);
 const TARGET_RE = /^[0-9]+(\.[0-9]+)?$/;
-const MIN_LEAD_MS = 20 * 60_000;
+/** A price claim must end at least this far ahead, so there is time to take positions. */
+export const MIN_LEAD_MS = 20 * 60_000;
 const MAX_LEAD_MS = 365 * 24 * 60 * 60_000;
 
 export interface ValidateOptions {
@@ -17,13 +18,13 @@ export type ValidateResult =
   | { ok: true; kind: "crypto_price" | "general_fact"; normalised: CheckCandidate }
   | {
       ok: false;
-      code: "flagged" | "not_checkable" | "bad_rule";
+      code: "flagged" | "not_checkable" | "bad_rule" | "outcome_known";
       message: string;
       flags?: string[];
     };
 
 function fail(
-  code: "flagged" | "not_checkable" | "bad_rule",
+  code: "flagged" | "not_checkable" | "bad_rule" | "outcome_known",
   message: string,
   flags?: string[],
 ): ValidateResult {
@@ -86,10 +87,15 @@ export function validateCandidate(
     }
     const leadMs = endMs - opts.now.getTime();
     if (leadMs <= 0) {
-      return fail("bad_rule", "bad rule: end_at is in the past");
+      const ended = new Date(endMs).toISOString().slice(0, 10);
+      return fail("outcome_known", `outcome known: this claim ended on ${ended}, before today`);
     }
     if (leadMs < MIN_LEAD_MS) {
-      return fail("bad_rule", "bad rule: end_at must be at least 20 minutes ahead");
+      const minutes = Math.floor(leadMs / 60_000);
+      return fail(
+        "bad_rule",
+        `bad rule: the end time is ${minutes} minutes from now, and it must be at least ${MIN_LEAD_MS / 60_000} minutes ahead`,
+      );
     }
     if (leadMs > MAX_LEAD_MS) {
       return fail("bad_rule", "bad rule: end_at must be at most 365 days ahead");

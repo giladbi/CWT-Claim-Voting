@@ -50,6 +50,29 @@ async function participationEvent(
   };
 }
 
+/**
+ * How much better ranked the top coin must be than every other match before
+ * confirm picks it without asking. CoinGecko market cap rank: 1 is the biggest.
+ */
+export const DOMINANT_RANK_RATIO = 1000;
+
+/**
+ * True when the provisional asset is clearly the coin meant, so confirm can use
+ * it without an asset_id. That is when the top option is the rule's asset, it
+ * has a market cap rank, and every other option is unranked or ranked at least
+ * DOMINANT_RANK_RATIO times lower. Example: Bitcoin (rank 1) against a token
+ * whose symbol is also BITCOIN (rank 1219). Closer cases still ask.
+ */
+export function isDominantAsset(candidate: Pick<CandidateView, "assetOptions" | "rule">): boolean {
+  const [top, ...others] = candidate.assetOptions;
+  if (!top || others.length === 0) return false;
+  const ruleAssetId = (candidate.rule as Partial<PriceRule> | null)?.asset?.id;
+  if (!ruleAssetId || top.id !== ruleAssetId) return false;
+  const topRank = top.marketCapRank;
+  if (topRank === null || topRank === undefined || topRank < 1) return false;
+  return others.every((o) => o.marketCapRank === null || o.marketCapRank === undefined || o.marketCapRank >= topRank * DOMINANT_RANK_RATIO);
+}
+
 export function dedupeKeyFor(input: {
   origin: "own" | "third_party";
   claimantId: string;
@@ -90,11 +113,18 @@ export async function confirmDraft(
       const candidate = candidates.find((c) => c.index === pick.index);
       if (!candidate) throw new IntakeError(422, "bad_pick", `No claim at index ${pick.index}.`);
       if (!candidate.checkable || !candidate.rule) {
-        throw new IntakeError(422, "not_confirmable", "That claim cannot be confirmed yet.");
+        const reason = candidate.reason ?? null;
+        throw new IntakeError(
+          422,
+          "not_confirmable",
+          reason ? `That claim cannot be confirmed: ${reason.message}.` : "That claim cannot be confirmed yet.",
+          reason ? { reason } : {},
+        );
       }
       let rule: unknown = candidate.rule;
       let ruleText = candidate.ruleText;
-      if (candidate.kind === "crypto_price" && candidate.assetOptions.length > 0) {
+      const autoPick = !pick.assetId && candidate.kind === "crypto_price" && isDominantAsset(candidate);
+      if (candidate.kind === "crypto_price" && candidate.assetOptions.length > 0 && !autoPick) {
         if (!pick.assetId) {
           throw new IntakeError(422, "need_asset_choice", "Choose which coin this claim is about.", {
             assetOptions: candidate.assetOptions,

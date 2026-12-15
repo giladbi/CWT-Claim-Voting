@@ -6,8 +6,16 @@ import { adminRouter } from "./admin/routes.js";
 import { identityMiddleware } from "./identity/session.js";
 import { rateLimiters, trapFieldGuard } from "./guard/rateLimit.js";
 import { noindexMiddleware, robotsTxt } from "./guard/robots.js";
+import { siteCapPeek, withSiteDailyCap } from "./guard/siteCap.js";
 
-export function createApp(deps: AppDeps): Express {
+export function createApp(baseDeps: AppDeps): Express {
+  // The site-wide daily cap on AI checks (CHECKS_PER_DAY_TOTAL) wraps the
+  // checker, so the API and the web form share one counter in the database.
+  const checksPerDayTotal = baseDeps.config.limits.checksPerDayTotal;
+  const deps: AppDeps = {
+    ...baseDeps,
+    checker: withSiteDailyCap(baseDeps.checker, baseDeps.db, baseDeps.clock, checksPerDayTotal),
+  };
   const app = express();
   app.set("trust proxy", 1);
   app.set("x-powered-by", false);
@@ -35,7 +43,7 @@ export function createApp(deps: AppDeps): Express {
   app.use(identityMiddleware(deps.db, deps.config.sessionSecret));
   app.use(noindexMiddleware());
 
-  const limits = rateLimiters();
+  const limits = rateLimiters(deps.config.limits);
 
   app.get("/robots.txt", robotsTxt);
 
@@ -51,6 +59,7 @@ export function createApp(deps: AppDeps): Express {
   app.post(
     "/api/v1/claims/check",
     trapFieldGuard(),
+    siteCapPeek(deps.db, deps.clock, checksPerDayTotal),
     limits.claimChecks,
     limits.claimChecksAgent,
     (req, res, next) => {

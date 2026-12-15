@@ -95,6 +95,27 @@ export async function markReceiptAnchored(db: Db, id: string, signature: string,
   );
 }
 
+/**
+ * A transaction was sent but the memo is not visible on chain yet. The receipt
+ * stays pending with its signature; the next job run reads it again.
+ */
+export async function markReceiptSent(db: Db, id: string, signature: string): Promise<void> {
+  await db.run(
+    "UPDATE receipts SET anchor_status = 'pending', tx_signature = ?, attempts = attempts + 1, last_error = 'sent to Solana, waiting for confirmation' WHERE id = ?",
+    signature,
+    id,
+  );
+}
+
+/** Drops a signature that never landed (or carries the wrong memo) so the next run sends again. */
+export async function clearReceiptSignature(db: Db, id: string, reason: string): Promise<void> {
+  await db.run(
+    "UPDATE receipts SET anchor_status = 'pending', tx_signature = NULL, last_error = ? WHERE id = ?",
+    reason.slice(0, 500),
+    id,
+  );
+}
+
 export async function markReceiptFailed(db: Db, id: string, error: string, signature?: string | null): Promise<void> {
   await db.run(
     "UPDATE receipts SET anchor_status = 'failed', attempts = attempts + 1, last_error = ?, tx_signature = COALESCE(?, tx_signature) WHERE id = ?",

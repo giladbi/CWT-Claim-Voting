@@ -1,15 +1,22 @@
 import type { Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
+import { DEFAULT_RATE_LIMITS, type RateLimitSettings } from "../config.js";
 
 export interface GuardOptions {
   /** Trust proxy setting for the host (1 behind a reverse proxy). */
   trustProxy?: number | boolean;
 }
 
-export function rateLimiters() {
+/**
+ * Per IP and per agent key limits. The numbers come from the config (env vars),
+ * and the defaults are the original fixed values. These counters live in
+ * memory, so a restart resets them; the site-wide daily cap on AI checks is
+ * kept in the database instead (see siteCap.ts).
+ */
+export function rateLimiters(limits: RateLimitSettings = DEFAULT_RATE_LIMITS) {
   const claimChecks = rateLimit({
     windowMs: 24 * 60 * 60 * 1000,
-    limit: 5,
+    limit: limits.checksPerDayPerIp,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     skip: (req: Request) => Boolean(req.apiKeyUsed),
@@ -17,7 +24,7 @@ export function rateLimiters() {
   });
   const claimChecksAgent = rateLimit({
     windowMs: 24 * 60 * 60 * 1000,
-    limit: 60,
+    limit: limits.checksPerDayPerAgentKey,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     skip: (req: Request) => !req.apiKeyUsed,
@@ -26,7 +33,7 @@ export function rateLimiters() {
   });
   const votes = rateLimit({
     windowMs: 60 * 1000,
-    limit: 30,
+    limit: limits.votesPerMinutePerIp,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     skip: (req: Request) => Boolean(req.apiKeyUsed),
@@ -34,7 +41,7 @@ export function rateLimiters() {
   });
   const votesAgent = rateLimit({
     windowMs: 24 * 60 * 60 * 1000,
-    limit: 600,
+    limit: limits.votesPerDayPerAgentKey,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     skip: (req: Request) => !req.apiKeyUsed,
@@ -43,7 +50,7 @@ export function rateLimiters() {
   });
   const joins = rateLimit({
     windowMs: 24 * 60 * 60 * 1000,
-    limit: 10,
+    limit: limits.joinsPerDayPerIp,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     message: { error: { code: "rate_limited", message: "Too many new handles from this address today." } },
@@ -56,10 +63,10 @@ export function rateLimiters() {
     message: "Too many login attempts. Wait 15 minutes.",
   });
   // Google sign in is used by returning people too, so it gets its own budget
-  // instead of sharing the 10 per day new handle limit.
+  // instead of sharing the per day new handle limit.
   const googleAuth = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 20,
+    limit: limits.signInPer15MinPerIp,
     standardHeaders: "draft-7",
     legacyHeaders: false,
     message: { error: { code: "rate_limited", message: "Too many sign in attempts. Wait 15 minutes." } },

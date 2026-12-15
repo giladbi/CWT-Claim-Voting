@@ -9,12 +9,18 @@
  *   It needs no API key.
  * - With an API key: the YouTube Data API videos endpoint also gives the full
  *   description, channel title and publish time.
- * - Always, when the video has captions: the transcript. The watch page carries
- *   the caption track list, and each track has a timed text URL that needs no
- *   key. Spoken claims can therefore be checked, not just written ones.
+ * - Without an API key: the free description from the watch page player
+ *   response (videoDetails.shortDescription), when YouTube serves the page.
+ * - The transcript, in this order:
+ *   1. Apify (paid, optional): when APIFY_TOKEN is set and the site's daily
+ *      Apify cap (APIFY_YT_DAILY_LIMIT, kept in the database) is not used up.
+ *      One run-sync call with a hard time limit.
+ *   2. The free caption track named in the watch page. YouTube often blocks
+ *      this for server and data centre addresses.
+ *   3. None: the claim is built from the title and description only.
  *
- * The snapshot text is the title, the description when there is a key, and the
- * transcript when the video has captions.
+ * The snapshot text is the title, the description, and the transcript, each
+ * when it was read. The notes say plainly which parts were read and from where.
  *
  * When a video has no captions the transcript is simply absent, and the text is
  * the title and description. That is stated in the log line so the submitter is
@@ -34,7 +40,29 @@ export interface YouTubeFetcherOptions {
   apiKey?: string;
   /** Replaced in tests so no real network call is made. */
   fetchImpl?: typeof fetch;
+  /** Optional paid transcript reader. Left out, or an empty token, turns it off. */
+  apify?: ApifyTranscriptOptions;
 }
+
+export interface ApifyTranscriptOptions {
+  /** Apify API token. Sent in the Authorization header only. */
+  token: string;
+  /** Actor id. Defaults to L57jETyu9qT6J7bs5 (best-youtube-transcripts-scraper). */
+  actorId?: string;
+  /** Hard time limit for one call in milliseconds. Defaults to 60 seconds. */
+  timeoutMs?: number;
+  /**
+   * Takes one unit of the site's daily Apify budget. Returns false when the cap
+   * is reached; the call is then skipped and the free path is used.
+   */
+  takeBudget: () => Promise<boolean>;
+}
+
+const APIFY_API = "https://api.apify.com/v2";
+export const DEFAULT_APIFY_ACTOR = "L57jETyu9qT6J7bs5";
+const APIFY_TIMEOUT_MS = 60_000;
+/** Extra time the HTTP call waits after the actor's own time limit (at most the limit itself). */
+const APIFY_GRACE_MS = 5_000;
 
 const OEMBED_URL = "https://www.youtube.com/oembed";
 const VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos";
@@ -230,9 +258,71 @@ function statusError(status: number, service: "oembed" | "videos"): SourceFetchE
   return new SourceFetchError("bad_response", `YouTube returned an unexpected status ${status}`, 502);
 }
 
+/**
+ * Reads the free description from the watch page player response
+ * (videoDetails.shortDescription). Empty when it is not there.
+ */
+export function parseShortDescription(html: string): string {
+  const plain = /"shortDescription":"((?:[^"\\]|\\.)*)"/.exec(html);
+  if (plain?.[1] !== undefined) {
+    try {
+      return String(JSON.parse(`"${plain[1]}"`)).trim();
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+/** The Apify run input for the transcript actors this code knows. */
+export function apifyRunInput(actorId: string, videoUrl: string): Record<string, unknown> {
+  if (actorId === "L57jETyu9qT6J7bs5") {
+    // scrape-creators best-youtube-transcripts-scraper
+    return { videoUrls: [videoUrl], bulkProcess: true, includeTimestamps: true };
+  }
+  if (actorId === "DbEvJZcuWFIZVIfVU") {
+    return { urls: [videoUrl], includeTimestamps: true };
+  }
+  // Another actor: send the URL under both common field names.
+  return { videoUrls: [videoUrl], urls: [videoUrl] };
+}
+
+function joinTextList(list: unknown): string {
+  if (!Array.isArray(list)) return "";
+  return list
+    .map((entry) => (typeof entry === "string" ? entry : asString(asRecord(entry).text)))
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .join(" ");
+}
+
+/** Pulls the transcript text out of one Apify dataset item. Empty when it has none. */
+export function transcriptFromApifyItem(item: unknown): string {
+  const record = asRecord(item);
+  for (const key of ["transcript_only_text", "transcriptText", "fullTranscript", "text"]) {
+    const value = asString(record[key]).trim();
+    if (value.length > 0) return value;
+  }
+  const transcript = record.transcript;
+  if (typeof transcript === "string" && transcript.trim().length > 0) return transcript.trim();
+  const fromList = joinTextList(transcript);
+  if (fromList.length > 0) return fromList;
+  const fromNested = joinTextList(asRecord(transcript).segments);
+  if (fromNested.length > 0) return fromNested;
+  return joinTextList(record.segments);
+}
+
+type ApifyOutcome =
+  | { status: "ok"; transcript: string }
+  | { status: "off" | "cap_reached" | "empty" | "failed"; transcript: ""; detail?: string };
+
 export function createYouTubeFetcher(options: YouTubeFetcherOptions = {}): SourceFetcher {
   const apiKey = options.apiKey !== undefined && options.apiKey.trim().length > 0 ? options.apiKey.trim() : null;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const apify =
+    options.apify !== undefined && options.apify.token.trim().length > 0 ? options.apify : null;
+  const apifyActor = (apify?.actorId ?? "").trim() || DEFAULT_APIFY_ACTOR;
+  const apifyTimeoutMs = apify?.timeoutMs ?? APIFY_TIMEOUT_MS;
 
   /**
    * GET a JSON document. Retries once on 429 or 5xx after 500 ms.
@@ -267,26 +357,87 @@ export function createYouTubeFetcher(options: YouTubeFetcherOptions = {}): Sourc
   }
 
   /**
-   * Reads the spoken words. Returns "" when the video has no captions, when the
-   * watch page refuses the request, or when the caption body is unreadable.
-   * A missing transcript is never fatal: the claim is built from what was read.
+   * Paid path: one Apify actor run that returns the transcript. Never throws.
+   * One unit of the site's daily Apify budget is taken before the call, so the
+   * cap holds even when the call fails after Apify started (and may have charged).
+   * The token goes in the Authorization header, never in the URL.
    */
-  async function readTranscript(videoId: string, signal?: AbortSignal): Promise<string> {
+  async function readTranscriptApify(videoId: string, signal?: AbortSignal): Promise<ApifyOutcome> {
+    if (apify === null) return { status: "off", transcript: "" };
+    let allowed: boolean;
+    try {
+      allowed = await apify.takeBudget();
+    } catch {
+      return { status: "failed", transcript: "", detail: "the daily counter could not be read" };
+    }
+    if (!allowed) return { status: "cap_reached", transcript: "" };
+
+    const timeoutSeconds = Math.max(1, Math.round(apifyTimeoutMs / 1000));
+    const actorPath = encodeURIComponent(apifyActor.replace("/", "~"));
+    const url = `${APIFY_API}/acts/${actorPath}/run-sync-get-dataset-items?timeout=${timeoutSeconds}&format=json&clean=true`;
+    // The actor gets timeoutSeconds; the HTTP call gets a few seconds more, then stops.
+    const hardStop = AbortSignal.timeout(apifyTimeoutMs + Math.min(APIFY_GRACE_MS, apifyTimeoutMs));
+    const combined = signal ? AbortSignal.any([signal, hardStop]) : hardStop;
+
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apify.token.trim()}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify(apifyRunInput(apifyActor, canonicalUrl(videoId))),
+        signal: combined,
+      });
+    } catch (err) {
+      const timedOut = hardStop.aborted;
+      return {
+        status: "failed",
+        transcript: "",
+        detail: timedOut ? `no answer within the ${timeoutSeconds} second limit` : `request failed (${(err as Error).name})`,
+      };
+    }
+    if (!response.ok) {
+      return { status: "failed", transcript: "", detail: `Apify returned status ${response.status}` };
+    }
+    let items: unknown;
+    try {
+      items = (await response.json()) as unknown;
+    } catch {
+      return { status: "failed", transcript: "", detail: "Apify returned a response that is not valid JSON" };
+    }
+    const list = Array.isArray(items) ? items : [];
+    for (const item of list) {
+      const text = transcriptFromApifyItem(item);
+      if (text.length > 0) return { status: "ok", transcript: text };
+    }
+    return { status: "empty", transcript: "" };
+  }
+
+  /** Free path: the watch page HTML, or null when YouTube refuses it. Never throws. */
+  async function readWatchPage(videoId: string, signal?: AbortSignal): Promise<string | null> {
     let page: Response;
     try {
       page = await fetchImpl(`${WATCH_URL}?v=${videoId}&hl=en`, { headers: BROWSER_HEADERS, signal });
     } catch {
-      return "";
+      return null;
     }
-    if (!page.ok) return "";
-
-    let html: string;
+    if (!page.ok) return null;
     try {
-      html = await page.text();
+      return await page.text();
     } catch {
-      return "";
+      return null;
     }
+  }
 
+  /**
+   * Reads the spoken words from the caption track named in the watch page.
+   * Returns "" when the video has no captions, when YouTube refuses the
+   * caption request, or when the caption body is unreadable.
+   */
+  async function readCaptions(html: string, signal?: AbortSignal): Promise<string> {
     const track = pickCaptionTrack(parseCaptionTracks(html));
     if (track === null) return "";
     const url = track.baseUrl.includes("fmt=") ? track.baseUrl : `${track.baseUrl}&fmt=json3`;
@@ -352,27 +503,45 @@ export function createYouTubeFetcher(options: YouTubeFetcherOptions = {}): Sourc
       let authorHandle: string | null = oembedAuthor.length > 0 ? oembedAuthor : null;
       let postedAt: string | null = null;
       let description = "";
-      let text: string;
+      let descriptionFrom: "api" | "watch page" | null = null;
 
-      const transcript = await readTranscript(videoId, signal);
+      // Transcript order: Apify (when set up and under the daily cap), then
+      // the free caption track on the watch page, then none.
+      const paid = await readTranscriptApify(videoId, signal);
+      let transcript = paid.transcript;
+      let transcriptFrom: "Apify" | "YouTube captions" | null = transcript.length > 0 ? "Apify" : null;
+
+      // The watch page is free. It is read when the transcript is still missing,
+      // or when there is no API key, because it also carries the description.
+      if (transcript.length === 0 || apiKey === null) {
+        const html = await readWatchPage(videoId, signal);
+        if (html !== null) {
+          if (transcript.length === 0) {
+            transcript = await readCaptions(html, signal);
+            if (transcript.length > 0) transcriptFrom = "YouTube captions";
+          }
+          if (apiKey === null) {
+            description = parseShortDescription(html);
+            if (description.length > 0) descriptionFrom = "watch page";
+          }
+        }
+      }
+
       const notes: string[] = [];
       notes.push(
         transcript.length > 0
-          ? `Read the spoken words from the video transcript (${transcript.length} characters).`
+          ? `Read the spoken words from the video transcript through ${transcriptFrom ?? "YouTube"} (${transcript.length} characters).`
           : "This video has no captions we could read, so only its written text was used.",
       );
+      if (paid.status === "cap_reached") {
+        notes.push("The paid transcript reader (Apify) reached this site's daily limit, so it was not used.");
+      } else if (paid.status === "failed") {
+        notes.push(`The paid transcript reader (Apify) did not work: ${paid.detail ?? "unknown error"}.`);
+      } else if (paid.status === "empty") {
+        notes.push("The paid transcript reader (Apify) found no transcript for this video.");
+      }
 
-      if (apiKey === null) {
-        // No key and no captions: a short title alone is not a source.
-        if (transcript.length === 0 && title.length < MIN_TITLE_ONLY_CHARS) {
-          throw new SourceFetchError(
-            "missing_key",
-            "A YouTube API key is needed to read this video's description, and this video has no captions",
-            422,
-          );
-        }
-        text = [title, transcript].filter((part) => part.length > 0).join("\n\n");
-      } else {
+      if (apiKey !== null) {
         const videosUrl = `${VIDEOS_URL}?part=snippet&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(apiKey)}`;
         const videosRaw = await getJson(videosUrl, "videos", signal);
         const items = Array.isArray(asRecord(videosRaw).items) ? (asRecord(videosRaw).items as unknown[]) : [];
@@ -383,15 +552,30 @@ export function createYouTubeFetcher(options: YouTubeFetcherOptions = {}): Sourc
         const snippet = asRecord(first.snippet);
         const apiTitle = asString(snippet.title).trim();
         description = asString(snippet.description).trim();
+        if (description.length > 0) descriptionFrom = "api";
         const channelTitle = asString(snippet.channelTitle).trim();
         const publishedAt = asString(snippet.publishedAt).trim();
 
         if (apiTitle.length > 0) title = apiTitle;
         if (channelTitle.length > 0) authorHandle = channelTitle;
         if (publishedAt.length > 0) postedAt = publishedAt;
-        text = [title, description, transcript].filter((part) => part.length > 0).join("\n\n");
+      } else if (transcript.length === 0 && description.length === 0 && title.length < MIN_TITLE_ONLY_CHARS) {
+        // No key, no captions, no description: a short title alone is not a source.
+        throw new SourceFetchError(
+          "missing_key",
+          "This video has no captions or description we could read, and its title is too short to check. A YouTube API key or a transcript reader is needed",
+          422,
+        );
       }
 
+      const read = ["title"];
+      if (description.length > 0) {
+        read.push(descriptionFrom === "api" ? "description (YouTube Data API)" : "description (YouTube watch page)");
+      }
+      if (transcript.length > 0) read.push(`transcript (${transcriptFrom ?? "YouTube"})`);
+      notes.push(`What was read: ${read.join(", ")}.`);
+
+      let text = [title, description, transcript].filter((part) => part.length > 0).join("\n\n");
       text = clampText(text);
       if (text.trim().length < MIN_SNAPSHOT_CHARS) {
         throw new SourceFetchError(

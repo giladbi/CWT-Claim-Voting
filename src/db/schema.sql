@@ -175,6 +175,15 @@ CREATE TABLE IF NOT EXISTS cg_calls (
   calls INTEGER NOT NULL
 );
 
+-- Daily usage counters shared by every process and kept across restarts.
+-- name is the budget (for example 'ai_checks' or 'apify_yt'), day is the UTC day.
+CREATE TABLE IF NOT EXISTS usage_counters (
+  name TEXT NOT NULL,
+  day TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (name, day)
+);
+
 CREATE TABLE IF NOT EXISTS reviews (
   id INTEGER PRIMARY KEY,
   claim_id TEXT NOT NULL REFERENCES claims(id),

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { newDb } from "pg-mem";
 import { translatePlaceholders, translateSql, withReturningId } from "../../src/db/db.js";
+import { ENSURE_ROW_SQL, TAKE_CAPPED_SQL } from "../../src/guard/dailyCounter.js";
 
 const schema = readFileSync(resolve(process.cwd(), "src/db/schema.postgres.sql"), "utf8");
 
@@ -124,6 +125,27 @@ describe("postgres schema and SQL translation (pg-mem)", () => {
     );
     expect(Number(sum.rows[0]?.n)).toBe(30);
 
+    await pool.end();
+  });
+
+  it("usage_counters: the capped take stops at the cap", async () => {
+    const mem = newDb();
+    const { Pool } = mem.adapters.createPg();
+    const pool = new Pool();
+    await pool.query(schema);
+    const sql = translateSql(TAKE_CAPPED_SQL);
+    const changes: number[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      await pool.query(translateSql(ENSURE_ROW_SQL), ["ai_checks", "2026-12-15"]);
+      const res = await pool.query(sql, ["ai_checks", "2026-12-15", 2]);
+      changes.push(res.rowCount ?? 0);
+    }
+    expect(changes).toEqual([1, 1, 0]);
+    const row = await pool.query(translateSql("SELECT n FROM usage_counters WHERE name = ? AND day = ?"), [
+      "ai_checks",
+      "2026-12-15",
+    ]);
+    expect(Number(row.rows[0]?.n)).toBe(2);
     await pool.end();
   });
 });
