@@ -97,7 +97,7 @@ describe("U-11 candidate validation", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe("outcome_known");
-    expect(result.message).toMatch(/ended on .* before today/);
+    expect(result.message).toMatch(/ended on .* UTC/);
   });
 
   it("rejects an end time 10 minutes ahead", () => {

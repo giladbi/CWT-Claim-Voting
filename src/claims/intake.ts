@@ -10,10 +10,11 @@ import type {
   Checker,
   ClaimKind,
   PriceRule,
+  Source,
   Track,
   TrustId,
 } from "../core/types.js";
-import { insertDraft, insertSource, type Draft } from "../db/repo/claims.js";
+import { findSourceByExternal, insertDraft, insertSource, type Draft } from "../db/repo/claims.js";
 import { ensureSourceTrustId } from "../db/repo/trustIds.js";
 import { validateCandidate } from "../claims/validate.js";
 import { dropUnverified } from "../claims/quote.js";
@@ -32,7 +33,7 @@ export interface IntakeDeps {
 
 /** Why a candidate is not checkable, in plain words. Set only when checkable is false. */
 export interface CandidateReason {
-  code: "not_checkable" | "bad_rule" | "outcome_known";
+  code: "not_checkable" | "bad_rule" | "outcome_known" | "already_true";
   message: string;
 }
 
@@ -99,57 +100,76 @@ export function closesAtFor(opensAt: Date, endAt: Date): Date {
  * Cleans a cashtag or ticker before a CoinGecko search: "$BTC" becomes "BTC",
  * "ETH.X" becomes "ETH", "SOLUSDT" becomes "SOL".
  */
-export function cleanAssetQuery(query: string): string {
+/** The name as written, without the cashtag sign or a ".X" style ending: "$USDT" becomes "USDT". */
+export function baseAssetQuery(query: string): string {
   return query
     .trim()
     .replace(/^[$#]+/, "")
     .replace(/\.(x|usdt|usdc|usd)$/i, "")
-    .replace(/(usdt|usdc|usd)$/i, (suffix) => (suffix.length < query.trim().length ? "" : suffix))
     .trim();
+}
+
+export function cleanAssetQuery(query: string): string {
+  const base = baseAssetQuery(query);
+  // The quote-currency ending is cut only when something is left before it:
+  // "$USDT" stays "USDT" (bug N4).
+  return base.replace(/(usdt|usdc|usd)$/i, (suffix) => (suffix.length < base.length ? "" : suffix)).trim();
 }
 
 function normAsset(value: string): string {
   return value.toLowerCase().replace(/[\s$-]/g, "");
 }
 
+type SearchHit = Awaited<ReturnType<CoinGeckoClient["search"]>>[number];
+
+function toOption(r: SearchHit): CandidateView["assetOptions"][number] {
+  return { id: r.id, symbol: r.symbol, name: r.name, marketCapRank: r.market_cap_rank ?? null };
+}
+
+const byRank = (a: SearchHit, b: SearchHit): number => (a.market_cap_rank ?? 1e9) - (b.market_cap_rank ?? 1e9);
+
 /**
  * Picks the asset from CoinGecko search. Only an exact match (symbol, name or
  * id) is taken automatically; anything else is offered as options and the
  * submitter chooses. Among exact matches the best market cap rank wins.
+ * The name is searched as written first; the "USDT" style ending is cut only
+ * when that finds no exact match ("PYUSD" stays PayPal USD, "SOLUSDT" is SOL).
  */
 async function resolveAsset(
   coingecko: CoinGeckoClient,
   query: string,
 ): Promise<{ asset: { id: string; symbol: string; name: string } | null; options: CandidateView["assetOptions"] }> {
+  const base = baseAssetQuery(query);
   const cleaned = cleanAssetQuery(query);
-  if (cleaned.length === 0) return { asset: null, options: [] };
-  const results = await coingecko.search(cleaned);
-  if (results.length === 0) return { asset: null, options: [] };
-  const q = normAsset(cleaned);
-  const exact = results.filter(
-    (r) => normAsset(r.symbol) === q || normAsset(r.name) === q || normAsset(r.id) === q,
-  );
-  const sorted = [...exact].sort((a, b) => (a.market_cap_rank ?? 1e9) - (b.market_cap_rank ?? 1e9));
-  const options = sorted.slice(0, 3).map((r) => ({
-    id: r.id,
-    symbol: r.symbol,
-    name: r.name,
-    marketCapRank: r.market_cap_rank ?? null,
-  }));
-  if (options.length > 1) {
-    // Two or more equal matches: the submitter chooses.
-    return { asset: null, options };
+  const tries = [base, cleaned].filter((q, i, all) => q.length > 0 && all.indexOf(q) === i);
+  let near: SearchHit[] = [];
+  for (const term of tries) {
+    const results = await coingecko.search(term);
+    if (results.length === 0) continue;
+    near = results;
+    const q = normAsset(term);
+    const exact = results
+      .filter((r) => normAsset(r.symbol) === q || normAsset(r.name) === q || normAsset(r.id) === q)
+      .sort(byRank);
+    if (exact.length > 1) {
+      // Two or more equal matches: the submitter chooses.
+      return { asset: null, options: exact.slice(0, 3).map(toOption) };
+    }
+    const only = exact[0];
+    if (only) return { asset: { id: only.id, symbol: only.symbol, name: only.name }, options: [] };
   }
-  const only = sorted[0];
-  if (!only) {
-    // No exact match: never guess. Offer what the search found.
-    const near = [...results]
-      .sort((a, b) => (a.market_cap_rank ?? 1e9) - (b.market_cap_rank ?? 1e9))
-      .slice(0, 3)
-      .map((r) => ({ id: r.id, symbol: r.symbol, name: r.name, marketCapRank: r.market_cap_rank ?? null }));
-    return { asset: null, options: near };
-  }
-  return { asset: { id: only.id, symbol: only.symbol, name: only.name }, options: [] };
+  // No exact match: never guess. Offer what the search found.
+  return { asset: null, options: [...near].sort(byRank).slice(0, 3).map(toOption) };
+}
+
+/** A price-based reason a crypto candidate cannot open for votes. */
+export interface PriceRefusal {
+  code: "already_true" | "outcome_known";
+  message: string;
+}
+
+function formatUtcShort(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 async function buildCryptoRule(
@@ -158,7 +178,12 @@ async function buildCryptoRule(
   now: Date,
   chosenAssetId?: string,
   ruleStartAt: Date = now,
-): Promise<{ rule: PriceRule; ruleText: string; assetOptions: CandidateView["assetOptions"] }> {
+): Promise<{
+  rule: PriceRule;
+  ruleText: string;
+  assetOptions: CandidateView["assetOptions"];
+  refusal: PriceRefusal | null;
+}> {
   const resolver = getResolver("coingecko-price");
   if (!resolver) throw new IntakeError(500, "resolver_missing", "The price resolver is not registered.");
   let asset: { id: string; symbol: string; name: string } | null = null;
@@ -203,32 +228,83 @@ async function buildCryptoRule(
   } catch (error) {
     throw new IntakeError(422, "bad_rule", `The claim's rule is not valid: ${(error as Error).message}`);
   }
-  // A touch_by target the price already meets would settle right at once and
-  // move the score for nothing. Refuse it and say why.
+  // A touch_by target the price already met would settle right at once and
+  // move the score for nothing. The reason goes on this candidate only, so the
+  // other claims in the post are kept (bug N3).
   const assetId = parsed.asset.type === "coingecko_id" ? parsed.asset.id : undefined;
+  let refusal: PriceRefusal | null = null;
   if (parsed.comparator === "touch_by" && assetId) {
-    try {
-      const prices = await coingecko.simplePrice([assetId]);
-      const current = prices[assetId];
-      if (current !== undefined) {
-        const currentBig = new Big(current);
-        const target = new Big(parsed.target_usd);
-        const met = parsed.direction === "above" ? currentBig.gte(target) : currentBig.lte(target);
-        if (met) {
-          const bound = parsed.direction === "above" ? "or more" : "or less";
-          throw new IntakeError(
-            422,
-            "already_true",
-            `The target is already met: ${parsed.asset.name ?? parsed.asset.id} is at $${formatUsd(currentBig.toFixed())} now, and the claim says it will reach $${formatUsd(parsed.target_usd)} ${bound}. Pick a target the price has not reached yet.`,
-          );
+    const target = new Big(parsed.target_usd);
+    const meetsTarget = (price: number | string): boolean => {
+      const p = new Big(price);
+      return parsed.direction === "above" ? p.gte(target) : p.lte(target);
+    };
+    const name = parsed.asset.name ?? parsed.asset.id;
+    const startMs = ruleStartAt.getTime();
+    const pastStart = now.getTime() - startMs > 60_000;
+    // A past post: read the prices from the post time to now. If the target was
+    // met in between, the outcome is already known (bugs N3, N5).
+    if (pastStart) {
+      try {
+        const points = await coingecko.marketChartRange(
+          assetId,
+          Math.floor(startMs / 1000),
+          Math.floor(now.getTime() / 1000),
+        );
+        const hit = points
+          .filter(([t]) => t > startMs && t <= now.getTime())
+          .sort((a, b) => a[0] - b[0])
+          .find(([, price]) => meetsTarget(price));
+        if (hit) {
+          refusal = {
+            code: "outcome_known",
+            message: `The outcome is already known: ${name} reached $${formatUsd(parsed.target_usd)} on ${formatUtcShort(hit[0])}, after the post was written.`,
+          };
         }
+      } catch {
+        // History lookup failed: fall back to the current price.
       }
-    } catch (error) {
-      if (error instanceof IntakeError) throw error;
-      // Price lookup failed: do not block the check on it.
+    }
+    if (!refusal) {
+      try {
+        const prices = await coingecko.simplePrice([assetId]);
+        const current = prices[assetId];
+        if (current !== undefined && meetsTarget(current)) {
+          const currentText = formatUsd(new Big(current).toFixed());
+          const bound = parsed.direction === "above" ? "or more" : "or less";
+          refusal = pastStart
+            ? {
+                code: "outcome_known",
+                message: `The outcome is already known: ${name} is at $${currentText} now, and the post said it would reach $${formatUsd(parsed.target_usd)} ${bound}.`,
+              }
+            : {
+                code: "already_true",
+                message: `The target is already met: ${name} is at $${currentText} now, and the claim says it will reach $${formatUsd(parsed.target_usd)} ${bound}. Pick a target the price has not reached yet.`,
+              };
+        }
+      } catch {
+        // Price lookup failed: do not block the check on it.
+      }
     }
   }
-  return { rule: parsed, ruleText: resolver.describe(parsed), assetOptions };
+  return { rule: parsed, ruleText: resolver.describe(parsed), assetOptions, refusal };
+}
+
+/**
+ * Inserts a source and returns its id. When two requests store the same post
+ * at once, the loser reads the winner's row back instead of failing.
+ */
+async function insertSourceOnce(db: Db, source: Source): Promise<string> {
+  try {
+    await insertSource(db, source);
+    return source.id;
+  } catch (error) {
+    if (source.externalId) {
+      const again = await findSourceByExternal(db, source.kind, source.externalId);
+      if (again) return again.id;
+    }
+    throw error;
+  }
 }
 
 export async function runCheck(
@@ -302,10 +378,14 @@ export async function runCheck(
       }
     }
     claimant = await ensureSourceTrustId(db, authorHandle, iso(now));
-    sourceId = newSourceId();
-    await insertSource(db, {
-      id: sourceId,
-      kind: fetched ? fetched.kind : authorHandle.startsWith("web:") ? "web" : "x",
+    const sourceKind = fetched ? fetched.kind : authorHandle.startsWith("web:") ? "web" : "x";
+    const externalId = fetched?.externalId ?? null;
+    // The same post sent again reuses its stored source (bug N1): the
+    // (kind, external_id) pair is unique.
+    const existing = externalId ? await findSourceByExternal(db, sourceKind, externalId) : null;
+    sourceId = existing ? existing.id : await insertSourceOnce(db, {
+      id: newSourceId(),
+      kind: sourceKind,
       url: fetched ? fetched.url : (input.sourceUrl ?? null),
       authorHandle,
       authorTrustId: claimant.id,
@@ -313,7 +393,7 @@ export async function runCheck(
       textOrigin: fetched ? fetched.textOrigin : "pasted",
       snapshotText,
       snapshotSha256: sha256(snapshotText),
-      externalId: fetched?.externalId ?? null,
+      externalId,
       fetchedAt: fetched ? fetched.fetchedAt : iso(now),
     });
   }
@@ -329,6 +409,7 @@ export async function runCheck(
   const views: CandidateView[] = [];
   let skippedSpam = 0;
   let skippedSpamFlags: string[] = [];
+  const priceRefusals: PriceRefusal[] = [];
   for (const candidate of candidates.slice(0, 5)) {
     const check = validateCandidate(candidate, { now, mode: input.mode, text });
     if (!check.ok) {
@@ -371,6 +452,27 @@ export async function runCheck(
     let closesAt: string | null = null;
     if (check.kind === "crypto_price") {
       const built = await buildCryptoRule(coingecko, normalised, now, input.chosenAssetId, ruleNow);
+      if (built.refusal) {
+        priceRefusals.push(built.refusal);
+        views.push({
+          index: views.length,
+          checkable: false,
+          reason: built.refusal,
+          kind: candidate.kind,
+          statement: normalised.statement,
+          quote: normalised.quote,
+          rule: null,
+          ruleText: built.ruleText,
+          assetOptions: [],
+          missing: [],
+          flags: [],
+          confidence: normalised.confidence,
+          note: normalised.note,
+          endAt: normalised.endAt,
+          closesAt: null,
+        });
+        continue;
+      }
       rule = built.rule;
       ruleText = built.ruleText;
       assetOptions = built.assetOptions;
@@ -423,6 +525,13 @@ export async function runCheck(
       endAt: normalised.endAt,
       closesAt,
     });
+  }
+
+  // A submitter's own target the price already meets, with nothing else to
+  // confirm: refuse at once so they can pick another target.
+  const ownMet = priceRefusals.find((r) => r.code === "already_true");
+  if (ownMet && !views.some((v) => v.checkable)) {
+    throw new IntakeError(422, "already_true", ownMet.message);
   }
 
   if (views.length === 0) {

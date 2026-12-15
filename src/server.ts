@@ -104,18 +104,31 @@ app.listen(config.port, () => {
 });
 
 if (config.jobsEnabled) {
+  // A run is skipped while the last one is still active (bug N2).
+  let settling = false;
   setInterval(() => {
+    if (settling) return;
+    settling = true;
     runSettlement({ db, clock: realClock, scoreProvider: deps.scoreProvider, cluster: config.solanaCluster })
       .then((s) => {
         if (s.settled > 0 || s.errors.length > 0) console.log("settle", s);
       })
-      .catch((e: unknown) => console.error("settle job failed", e));
+      .catch((e: unknown) => console.error("settle job failed", e))
+      .finally(() => {
+        settling = false;
+      });
   }, 120_000);
+  let anchoring = false;
   setInterval(() => {
+    if (anchoring) return;
+    anchoring = true;
     runAnchorJob({ db, clock: realClock, anchor: deps.anchor })
       .then((s) => {
         if (s.anchored > 0 || s.failed > 0) console.log("anchor", s);
       })
-      .catch((e: unknown) => console.error("anchor job failed", e));
+      .catch((e: unknown) => console.error("anchor job failed", e))
+      .finally(() => {
+        anchoring = false;
+      });
   }, 60_000);
 }

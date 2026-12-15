@@ -23,12 +23,11 @@ const VOID_DELAY_MS = 6 * 60 * MINUTE_MS;
 const TOL_MIN_MS = 20 * MINUTE_MS;
 const TOL_MAX_MS = 180 * MINUTE_MS;
 const FETCH_PADDING_SECONDS = 600;
-/**
- * CoinGecko returns a price point every 5 minutes only for windows under one
- * day; a longer window comes back hourly. A touch_by window is therefore
- * fetched in chunks under one day so a short spike is not missed (bug 7).
+/*
+ * One call per resolve (bug N2). CoinGecko returns 5 minute points only for
+ * the latest day; older windows are hourly however short they are, so
+ * splitting a window into parts added calls and no finer data.
  */
-const TOUCH_CHUNK_SECONDS = 23 * 60 * 60;
 
 const decimalString = z
   .string()
@@ -163,27 +162,17 @@ export function createCoinGeckoPriceResolver(
 ): Resolver {
   const kinds: ClaimKind[] = ["crypto_price"];
 
-  async function fetchSeries(rule: ParsedPriceRule): Promise<SeriesFetch> {
+  async function fetchSeries(rule: ParsedPriceRule, nowMs: number): Promise<SeriesFetch> {
     const fromUnix = Math.floor(Date.parse(rule.start_at) / 1000);
-    const toUnix = Math.floor(Date.parse(rule.end_at) / 1000) + FETCH_PADDING_SECONDS;
+    // Never ask for time that has not happened yet (bug N2).
+    const toUnix = Math.min(
+      Math.floor(Date.parse(rule.end_at) / 1000) + FETCH_PADDING_SECONDS,
+      Math.max(fromUnix + 1, Math.floor(nowMs / 1000)),
+    );
 
     if (rule.asset.type === "coingecko_id") {
       const id = rule.asset.id;
       const params: Record<string, string> = { vs_currency: "usd", from: String(fromUnix), to: String(toUnix) };
-      if (rule.comparator === "touch_by" && toUnix - fromUnix > TOUCH_CHUNK_SECONDS) {
-        const byTime = new Map<number, [number, number]>();
-        for (let a = fromUnix; a < toUnix; a += TOUCH_CHUNK_SECONDS) {
-          const b = Math.min(toUnix, a + TOUCH_CHUNK_SECONDS);
-          const part = await client.marketChartRange(id, a, b);
-          for (const [t, price] of part) byTime.set(Number(t), [Number(t), price]);
-        }
-        params.chunk_hours = String(TOUCH_CHUNK_SECONDS / 3600);
-        return {
-          points: [...byTime.values()].sort((x, y) => x[0] - y[0]),
-          endpoint: `/coins/${id}/market_chart/range`,
-          params,
-        };
-      }
       const points = await client.marketChartRange(id, fromUnix, toUnix);
       return {
         points,
@@ -270,7 +259,7 @@ export function createCoinGeckoPriceResolver(
         return { status: "pending" };
       }
 
-      const fetched = await fetchSeries(rule);
+      const fetched = await fetchSeries(rule, nowMs);
       const all = normalizePoints(fetched.points).filter((point) => point.t > startMs && point.t <= endMs);
 
       if (rule.comparator === "at_time") {

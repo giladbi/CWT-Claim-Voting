@@ -87,8 +87,9 @@ export function validateCandidate(
     }
     const leadMs = endMs - opts.now.getTime();
     if (leadMs <= 0) {
-      const ended = new Date(endMs).toISOString().slice(0, 10);
-      return fail("outcome_known", `outcome known: this claim ended on ${ended}, before today`);
+      // Give the end time: "before today" is wrong for a claim that ended earlier the same day (bug N6).
+      const ended = new Date(endMs).toISOString().slice(0, 16).replace("T", " at ");
+      return fail("outcome_known", `outcome known: this claim ended on ${ended} UTC, which has already passed`);
     }
     if (leadMs < MIN_LEAD_MS) {
       const minutes = Math.floor(leadMs / 60_000);

@@ -250,12 +250,9 @@ describe("bug 7: touch_by over a long window is fetched in chunks under a day", 
     expect(result.outcome).toBe("right");
     expect(result.decisiveAt).toBe("2026-11-29T16:53:00Z");
 
+    // The split into parts was removed by bug N2 (2026-12-16 rerun): one call.
     const rangeCalls = h.coingecko.calls.filter((c) => c.method === "marketChartRange");
-    expect(rangeCalls.length).toBeGreaterThan(1);
-    for (const call of rangeCalls) {
-      const [, from, to] = call.args as [string, number, number];
-      expect(to - from).toBeLessThanOrEqual(23 * 3600);
-    }
+    expect(rangeCalls).toHaveLength(1);
   });
 });
 
