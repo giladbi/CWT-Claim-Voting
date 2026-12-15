@@ -139,20 +139,23 @@ $env:MOCK_EXTERNAL = "1"; npm start
 
 ## 7. Screenshots
 
-No images exist yet. These are the exact captures to add, saved under `docs-public/screenshots/`.
+Taken from a running instance with real CoinGecko prices and Solana devnet. The claim shown was made as a live check.
 
-| # | Placeholder | What the capture must show |
-|---|---|---|
-| 1 | `docs-public/screenshots/01_home.png` | Home page with the stat row, open claims, settled claims and the ranked board |
-| 2 | `docs-public/screenshots/02_submit.png` | Submit form with a plain English claim, and the optional source link fields |
-| 3 | `docs-public/screenshots/03_check.png` | Draft page after the AI check: statement, quote, rule text, and the asset picker when several coins match |
-| 4 | `docs-public/screenshots/04_claim_open.png` | Open claim page with the crowd split, Right and Wrong buttons, and the current price with `Price data by CoinGecko` |
-| 5 | `docs-public/screenshots/05_claim_settled.png` | Settled claim with the outcome, the deciding price point, every position and every score change |
-| 6 | `docs-public/screenshots/06_profile.png` | Trust ID profile with score, settled count, hit rate, range and the history rows |
-| 7 | `docs-public/screenshots/07_verify.png` | Verify page showing `Hash matches`, the memo text, and the devnet explorer link |
-| 8 | `docs-public/screenshots/08_board.png` | Board page with ranked and unranked sections and the kind filter |
-| 9 | `docs-public/screenshots/09_admin.png` | Admin page with the CoinGecko calls today counter |
-| 10 | `docs-public/screenshots/10_verifier_terminal.png` | Terminal output of `scripts/verify-receipt.mjs` with the three PASS lines |
+**Home: counters, open claims and settled claims**
+
+![Home page](docs-public/screenshots/01_home.png)
+
+**Submit: your own claim, or a claim someone else made**
+
+![Submit page](docs-public/screenshots/02_submit.png)
+
+**Settled claim: the rule, the deciding CoinGecko price and the Solana record**
+
+![Settled claim page](docs-public/screenshots/05_claim_settled.png)
+
+**Verify: the record hash is recomputed and compared with the memo on Solana**
+
+![Verify page](docs-public/screenshots/07_verify.png)
 
 ## 8. Project layout
 
